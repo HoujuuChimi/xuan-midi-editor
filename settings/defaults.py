@@ -1,0 +1,31 @@
+"""Xuan MIDI Editor（弦）默认偏好设置。"""
+DEFAULT_SETTINGS = {
+    "general": {
+        "confirm_on_close": True, "autosave_enabled": True, "autosave_interval_minutes": 5,
+        "restore_last_project_view": True, "window_geometry": "", "recent_files": [], "project_views": {},
+    },
+    "piano_roll": {
+        "follow_playhead": True, "follow_mode": "edge", "follow_trigger_percent": 85,
+        "show_other_tracks": True, "show_note_names": True, "show_bar_lines": True,
+        "show_beat_lines": True, "show_subdivision_lines": True, "show_c_octave_lines": True,
+        "default_low_note": 36, "default_high_note": 96, "horizontal_zoom": 100, "vertical_zoom": 100,
+    },
+    "grid": {"show_grid": True, "grid_opacity": 100, "snap_enabled": True},
+    "editing": {"default_tool": "cursor", "default_quantization": "1/4 拍", "default_note_length": 120,
+        "snap_on_move": True, "alt_ripple_resize": True, "allow_out_of_range": True},
+    "playback": {"default_bpm": 120, "loop_enabled": False, "metronome_enabled": False,
+        "stop_returns_to_zero": True, "follow_during_playback": True,
+        "backend": "midi", "soundfont_path": "", "fluid_gain_percent": 70,
+        "fluid_reverb_enabled": True, "fluid_reverb_room_size": 20,
+        "fluid_reverb_damping": 0, "fluid_reverb_width": 100, "fluid_reverb_level": 70,
+        "fluid_chorus_enabled": True, "fluid_chorus_voices": 3,
+        "fluid_chorus_level": 35, "fluid_chorus_speed_tenths": 30,
+        "fluid_chorus_depth_tenths_ms": 80, "fluid_chorus_waveform": "sine",
+        "interrupt_playback_on_instrument_select": True, "playback_speed": 1.0,
+        "count_in_beats": 1, "record_quantize": True, "monitor_input": True},
+    "appearance": {"theme": "dark", "active_note_color": "#42a5df", "inactive_note_color": "#58758a",
+        "background_color": "#24272b", "playhead_color": "#f5504b"},
+    "midi": {"input_device": "", "output_device": "", "default_channel": 1},
+    "shortcuts": {"play_pause": "Space", "save": "Ctrl+S", "undo": "Ctrl+Z", "redo": "Ctrl+Y",
+        "delete": "Delete", "cursor_tool": "1", "pen_tool": "2", "toggle_snap": "P"},
+}
