@@ -34,8 +34,21 @@ class SettingsDialog(QDialog):
         f=self._tab("常规"); self._check(f,"general","confirm_on_close","关闭时提醒未保存工程"); self._check(f,"general","autosave_enabled","启用自动保存")
         self._spin(f,"general","autosave_interval_minutes","自动保存间隔（分钟）",1,60); self._check(f,"general","restore_last_project_view","恢复工程上次视图")
     def _build_piano(self):
-        f=self._tab("钢琴卷帘"); self._check(f,"piano_roll","follow_playhead","跟随播放头自动滚动"); self._combo(f,"piano_roll","follow_mode","滚动模式",["edge","center","off"])
-        self._spin(f,"piano_roll","follow_trigger_percent","边缘触发位置（%）",60,98); self._check(f,"piano_roll","show_other_tracks","显示其他轨道音符"); self._check(f,"piano_roll","show_bar_lines","显示小节线"); self._check(f,"piano_roll","show_beat_lines","显示拍子线"); self._check(f,"piano_roll","show_subdivision_lines","显示量化细分线"); self._spin(f,"piano_roll","default_low_note","默认最低音高（MIDI）",0,127); self._spin(f,"piano_roll","default_high_note","默认最高音高（MIDI）",0,127)
+        f = self._tab("钢琴卷帘")
+        self._check(f, "piano_roll", "follow_playhead", "跟随播放头自动滚动")
+        self._combo(f, "piano_roll", "follow_mode", "滚动模式", ["edge", "center", "off"])
+        self._spin(f, "piano_roll", "follow_trigger_percent", "边缘触发位置（%）", 60, 98)
+        self._check(f, "piano_roll", "show_other_tracks", "显示其他轨道音符")
+        self._check(f, "piano_roll", "show_note_names", "在音符上显示音名")
+        self._check(f, "piano_roll", "show_c_octave_lines", "突出显示 C 音八度参考线")
+        self._check(f, "grid", "show_grid", "显示钢琴卷帘网格")
+        self._check(f, "piano_roll", "show_bar_lines", "显示小节线")
+        self._check(f, "piano_roll", "show_beat_lines", "显示拍子线")
+        self._check(f, "piano_roll", "show_subdivision_lines", "显示量化细分线")
+        self._spin(f, "piano_roll", "default_low_note", "默认最低音高（MIDI）", 0, 127)
+        self._spin(f, "piano_roll", "default_high_note", "默认最高音高（MIDI）", 0, 127)
+        self._spin(f, "piano_roll", "horizontal_zoom", "默认水平缩放（%）", 25, 375)
+        self._spin(f, "piano_roll", "vertical_zoom", "默认垂直缩放（%）", 60, 214)
     def _build_editing(self):
         f=self._tab("编辑"); self._combo(f,"editing","default_tool","默认工具",["cursor","pen"]); self._combo(f,"editing","default_quantization","默认量化",["1 拍","1/2 拍","1/4 拍","1/8 拍","1/16 拍"]); self._spin(f,"editing","default_note_length","默认音符长度（tick）",1,3840); self._check(f,"editing","snap_on_move","移动音符时吸附网格"); self._check(f,"editing","alt_ripple_resize","Alt 调整后续音符")
     def _build_playback(self):
