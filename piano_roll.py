@@ -373,8 +373,9 @@ class PianoRollScene(QGraphicsScene):
 
 
     def render_track(self):
-        """重绘轨道，但保留播放头位置与当前轨道的多选状态。"""
+        """重绘轨道，但保留播放头位置、多选状态和十字线焦点音符。"""
         selected_ids = {item.note_id for item in self.selected_note_items()}
+        focused_note_id = self._crosshair_focus_note_id
         self.clear()
         self.playhead_item = None
         beats_per_bar = self.project.numerator * (4 / self.project.denominator)
@@ -403,6 +404,10 @@ class PianoRollScene(QGraphicsScene):
         self.playhead_item.setZValue(10000)
         self.playhead_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.set_playhead(self.playhead_tick)
+        selected_now = {item.note_id for item in self.selected_note_items()}
+        self._crosshair_focus_note_id = (
+            focused_note_id if focused_note_id in selected_now else None
+        )
         self._update_crosshair()
 
     def set_playhead(self, tick: int):
