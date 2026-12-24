@@ -3,11 +3,11 @@
 > 本文件是项目的长期开发备忘录（Roadmap & Technical Debt），供开发者、协作者以及后续接手项目的 AI 阅读。它记录当前代码基线、已确认的功能缺口、优先级、实现约束和验收标准，避免因对话上下文丢失而重复调查或遗漏既定决策。
 >
 > **项目名称：** Xuan MIDI Editor（README 品牌说明可保留“弦”）  
-> **当前代码版本：** V0.8.0  
+> **当前代码版本：** V0.8.1（开发候选版；等待用户 Windows 实机验收）  
 > **文档版本：** 1.0  
 > **记录日期：** 2026-12-24  
 > **记录分支：** `main`  
-> **记录基线提交：** `bb0a66b23988527ce3948f9d9ff3b52633f34ac3`
+> **本轮实现基线提交：** `70d320d2867bd1cfcc8385fb75624be2c5a395a9`（后续提交以 main 最新 HEAD 为准）
 
 ---
 
@@ -39,7 +39,8 @@
 
 | 模块 | 当前状态 | 说明 |
 |---|---|---|
-| 标准 MIDI 新建、打开、保存 | ✅ | 使用 mido；保存为 MIDI Type 1 |
+| 标准 MIDI 新建、打开、保存 | ✅ | 使用 mido；保存为 MIDI Type 1；PPQ 时间基准；Type 2 / SMPTE 会明确拒绝 |
+| MIDI 事件兼容性 | 🟡 | 保留多通道音符、Program/Bank、任意 CC、Aftertouch、SysEx、常见 Meta、release velocity 和来源事件顺序；暂不提供所有原始事件的专属编辑 UI |
 | 多轨钢琴卷帘 | ✅ | 多轨、音符创建/移动/缩放/删除 |
 | 音符批量操作 | ✅ | 复制、剪切、粘贴、全选、快速复制、框选删除 |
 | 力度编辑 | ✅ | 单音符、批量力度和 Velocity 控制轨道 |
@@ -63,209 +64,112 @@
 ### 2.2 当前验证边界
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
-- V0.8.0 的 MIDI 输入、外部键盘录音和不同设备驱动兼容性尚未完成充分的真实硬件验证。
+- V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
+- V0.8.1 新增的 MIDI 文件往返回归测试已接入 GitHub Actions；CI 通过不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
 
 ---
 
-## 3. P0：优先解决 MIDI 数据兼容性与完整性
+## 3. P0：MIDI 数据兼容性与完整性（V0.8.1 实现状态）
 
-**建议目标版本：V0.8.1**
+**核心数据路径已实现；等待用户 Windows 实机验收。**
 
-这是当前最重要的技术债务。现在的数据模型主要围绕钢琴卷帘中的音符、少量控制器、单轨乐器和单轨通道设计。外部 MIDI 文件可以读入并编辑，但未支持的 MIDI 事件可能在保存时丢失，某些已支持事件也可能被重新解释。
+V0.8.1 已对 MIDI 数据模型、保存/加载和播放队列进行改造。目标是：当前 UI 未提供专属编辑功能的 MIDI 消息，也能在普通编辑流程中被保留并重新导出。
 
-### 3.1 保留轨道内的多个 Program Change
+### 3.1 已完成的模型与导入/导出行为
 
-**当前问题**
+- MidiNote 保留绝对 Tick、MIDI Channel、Note On 来源顺序、Note Off 来源顺序和 Release Velocity。
+- ControllerEvent 保留绝对 Tick、MIDI Channel、事件来源顺序和值；当前可视化控制器仍包括 CC1、CC7、CC10、CC11、CC64 和 Pitch Bend。
+- RawMidiEvent 保留当前没有专属 UI 的原始 MIDI 消息：消息类型、绝对 Tick、轨道归属、来源顺序、Meta/Channel Message 参数。
+- 保留轨道内混合 MIDI Channel，不再把所有音符和控制器强制改写为单一轨道通道。
+- 保留歌曲中途的 Program Change、Bank Select（CC0/CC32）、任意 CC、Channel Pressure、Polyphonic Key Pressure、SysEx，以及 Lyrics、Text、Marker、Key Signature 等 Meta Message。
+- Note On / Note Off 按 Channel + Pitch 配对；Note Off 的 release velocity 也保留。对于没有对应 Note On 的孤立 Note Off，不静默丢弃，而是作为原始消息保留。
+- 对同一来源轨道内同一 Tick 的导入事件，保存其来源顺序；播放队列也使用对应顺序调度。
+- 多 Tempo 事件和多 Time Signature 事件按 Tick 保留；时间签名变化已接入小节/拍位置、钢琴卷帘网格、上方标尺、控制器网格及节拍器。
+- CC7 / CC10 的轨道基线值与自动化事件分离：只有 Tick 0 对应通道上真正存在的事件才覆盖基线，避免把歌曲后段数值写回 Tick 0。
+- 播放定位 / 暂停恢复时，按 MIDI Channel 重建 Program、Bank、已知控制器与保留的原始状态事件。
 
-- `TrackData` 只有一个 `program` 属性。
-- 导入时遇到 `program_change` 会覆盖该属性，最终只保留最后遇到的程序号。
-- 导出时该程序号被写到 Tick 0。
-- 因而原 MIDI 在歌曲中途切换乐器时，重新保存可能改变整个轨道的乐器安排。
+### 3.2 明确的兼容性边界
 
-**待实现**
+以下内容应视为当前实现的已知限制，而不是静默兼容：
 
-- 将 Program Change 作为带绝对 Tick 和 MIDI Channel 的独立事件保存。
-- 同时处理 Bank Select：CC0（Bank Select MSB）和 CC32（Bank Select LSB）。
-- 区分轨道默认乐器/初始状态与播放过程中发生的 Program / Bank 变化。
-- 试听、播放头定位和暂停恢复时，应重建当前时刻正确的 Bank / Program 状态。
+- **MIDI Type 2：** 各轨道代表独立序列，当前项目模型按同步的 Type 0 / Type 1 工程工作，因此导入时会明确报错，要求转换为 Type 0 或 Type 1。
+- **SMPTE 时间码格式：** 当前播放时钟和编辑网格基于 PPQ/Ticks per Beat，SMPTE Division 不能安全解释为 PPQ；导入时会明确报错，要求转换时间基准。
+- 全局 Tempo / Time Signature 在导出时规范化写入 Type 1 的全局/导引轨道；因此不是逐字节复制原始文件。
+- 未支持的原始事件目前可以随工程保存/导出和在普通播放时发送，但尚未全部提供可视化编辑 UI。Seek 时只恢复可识别的持续通道状态，不重放历史 SysEx 或瞬时命令消息。
+- 同 Tick 事件顺序尽量保留在来源轨道内部；跨来源轨道的全局 Meta 事件会规范化合并，若多个轨道在同一 Tick 定义冲突的 Tempo / Time Signature，当前按导入排序后的最后一个值作为全局值。
 
-**验收标准**
+### 3.3 CC7 / CC10 初始值规则
 
-- 导入包含多个 Program Change 和 Bank Select 的 MIDI，保存并重新打开。
-- 比较每个事件的绝对 Tick、通道、Bank 和 Program，不应只比较最终音色。
-- 从歌曲中间播放、定位、暂停恢复，检查当前乐器状态是否正确。
+- 轨道 volume / pan 作为默认基线。
+- 导入的 Tick 0 CC7 / CC10 仍作为控制器事件保留，并用于对应通道的初始状态。
+- 非 Tick 0 CC7 / CC10 只作为时间轴自动化，不得覆盖轨道默认值。
+- 保存时仅在对应通道缺少 Tick 0 控制器事件时写入轨道基线。
+- seek 时默认值、结构化控制器事件与原始 CC 状态按 Tick / 来源顺序归并，避免恢复状态顺序错误。
 
-### 3.2 保留 MIDI 轨道中的多个通道
+### 3.4 V0.8.1 自动化回归覆盖
 
-**当前问题**
+新增：tests/test_midi_compatibility_roundtrip.py
 
-- 一个 `TrackData` 目前只有一个 `channel`。
-- 导入时会遍历该来源轨道中的消息并更新轨道通道；来自多个通道的音符会被放进同一编辑轨道。
-- 导出时这些音符和控制器事件会统一写入一个通道，可能改变原文件的通道结构。
+目前覆盖：
 
-**待实现**
+- 同一 MIDI Track 中混合多个 Channel 的音符。
+- 多个 Program Change 和 Bank Select。
+- 任意 CC、Aftertouch、Polyphonic Key Pressure、Pitch Bend、SysEx。
+- Lyrics、Marker 和孤立 Note Off 保留。
+- Note Off release velocity。
+- 同 Tick 多条控制器、Program、Note 事件的来源顺序。
+- 多 Tempo / Time Signature Map 的读写和小节/拍换算。
+- 新建轨道采用用户设置的默认 MIDI Channel。
+- MIDI Type 2 与 SMPTE 时间码被明确拒绝。
 
-- 在事件层保留每个音符 / 控制器 / Program 事件原本的 MIDI Channel，或在导入阶段明确拆分来源轨道。
-- 设计清楚“编辑器轨道（Track）”与“MIDI 通道（Channel）”之间的关系，不能默认二者一一对应。
-- 为多通道来源轨道提供明确的导入策略：保留混合通道、按通道拆分，或由用户选择。
-- 导出时还原通道分配。
-
-**验收标准**
-
-- 准备一条 MIDI Track，混合至少两个 MIDI Channel 的音符和控制器事件。
-- 导入、保存、重新打开后，检查每条事件的来源轨道、通道和绝对 Tick。
-- 播放时检查不同通道事件没有被错误合并。
-
-### 3.3 保留任意 Control Change
-
-**当前问题**
-
-目前工程控制器模型主要支持 CC1、CC7、CC10、CC11 和 CC64。其他 CC 在导入时没有进入通用事件模型，导出时会丢失。
-
-**待实现**
-
-- 增加通用 CC 事件表示，至少保存：绝对 Tick、MIDI Channel、Controller Number（0–127）、Value（0–127）。
-- 既保留熟悉的命名别名（例如 CC1、CC7），也允许查看和编辑任意 CC 编号。
-- 明确处理已被轨道属性或其他高层功能使用的 CC，避免同一 MIDI 消息被重复序列化。
-- 暂时不认识的 CC 也必须能够无损往返；UI 不必一次性为 128 个编号都提供专属曲线编辑器。
-
-**验收标准**
-
-- 为多个 CC 编号生成测试文件，导入并保存后逐项比对 Channel、Controller、Value、Tick。
-- 测试多个 CC 事件位于同一 Tick 的排序。
-- 测试播放中定位和恢复后的控制器状态。
-
-### 3.4 修复 CC7 / CC10 初始值与自动化事件的关系
-
-**当前问题**
-
-- 导入 CC7、CC10 时，当前代码同时更新轨道级 `volume` / `pan`，并将消息放入控制器事件列表。
-- 如果导入时把较晚出现的 CC7 / CC10 当成轨道默认值，保存时又把该值写到 Tick 0，就可能使原本的动态音量 / 声像自动化在播放起点就使用了后段数值。
-- 需要避免轨道初始状态与 Tick 事件互相覆盖或重复表达。
-
-**待实现**
-
-- 定义轨道音量 / 声像默认值的来源规则。
-- 动态 CC7 / CC10 应按原始 Tick 保存；只有确实存在于 Tick 0 的事件才影响初始状态。
-- 播放构建和 seek 恢复时，必须使用当前 Tick 之前最后一个有效事件来确定状态。
-- 避免保存时无条件插入与已有 Tick 0 自动化相冲突的基线事件。
-
-**验收标准**
-
-- 测试 Tick 0 初始值、歌曲中段变化、多个变化事件，以及无 CC7 / CC10 事件的文件。
-- 导入/导出往返后比较事件序列。
-- 从中途定位开始播放，检查轨道音量和声像状态。
-
-### 3.5 保留时间签名变化
-
-**当前问题**
-
-- 当前模型只有一个全局 `numerator` / `denominator`。
-- 导入时扫描到时间签名消息就覆盖该值，不能表示一首曲目内多个时间签名变化。
-- 导出时只在 Tick 0 写入一个时间签名。
-
-**待实现**
-
-- 将时间签名改为带 Tick 的事件列表（Time Signature Map）。
-- 时间标尺、小节编号、拍点网格、Tempo Map 编辑器与播放定位都应根据时间签名变化重新计算。
-- 保留 MIDI 文件中原有的时间签名事件顺序和位置。
-
-**验收标准**
-
-- 测试 4/4 → 3/4 → 6/8 等变化。
-- 检查变化点前后小节线、拍点、Tick 读数和 MIDI 往返结果。
-
-### 3.6 保留其他 MIDI Meta / SysEx / 表达事件
-
-**当前问题**
-
-当前导入逻辑重点处理 Track Name、项目自定义轨道颜色、Tempo、Time Signature、音符和少量控制器。以下消息没有完整的模型与往返支持：
-
-- Key Signature。
-- Lyrics、Text、Marker、Cue Point。
-- Instrument Name、设备名称等其他 Meta Message。
-- SysEx。
-- Channel Pressure / Aftertouch。
-- Polyphonic Key Pressure / Poly Aftertouch。
-- 其他尚未被编辑器显式支持的 MIDI 消息。
-
-**待实现**
-
-- 设计通用、可序列化的原始 MIDI 事件容器，保留事件类型、绝对 Tick、轨道来源、Channel（如适用）和全部参数。
-- 对不认识或暂不编辑的事件，至少做到导入后不丢失、保存时可以原样写回。
-- 逐步为 Key Signature、Lyrics、Marker 等常用事件添加可视化编辑界面。
-- SysEx 应按原始字节数据保存，并注意不能将其误当成普通 Channel Message。
-
-**验收标准**
-
-- 准备包含多种 Meta Message、SysEx、Aftertouch 的测试 MIDI。
-- 导入、保存、重新打开后，逐项比较事件类型、时间、数据和归属轨道。
-- 对暂不支持编辑的事件，UI 应明确显示为保留事件或至少说明其不可编辑，而不是静默丢弃。
-
-### 3.7 MIDI 导入 / 导出回归测试矩阵
-
-V0.8.1 应增加独立测试文件，至少覆盖：
-
-- 多 Program Change 与 Bank Select。
-- 单轨多通道。
-- 任意 CC 编号。
-- CC7 / CC10 基线与自动化。
-- 多 Tempo 事件。
-- 多 Time Signature 事件。
-- Key Signature、歌词、Marker、Cue Point。
-- SysEx、Channel Pressure、Polyphonic Key Pressure。
-- 同一 Tick 内 Note Off / Note On / Program / CC 的确定性排序。
-- 重叠同音高音符、同通道同音高的 Note On / Note Off 配对。
-- 导入 → 保存 → 重新导入的往返比较。
-
-**重要原则：** 对尚未实现编辑 UI 的 MIDI 事件，优先做到无损保留；不应为了让编辑器内部模型简单而静默丢弃外部文件中的信息。
+继续完善时，应补充更多真实 MIDI 文件样本，特别是不同 DAW 导出的 Bank / RPN / NRPN / SysEx，以及重叠同音高 Note On/Off 情形。
 
 ---
 
-## 4. P0：偏好设置有效性修复
+## 4. P0：偏好设置有效性修复（V0.8.1 实现状态）
 
-**建议与 V0.8.1 一起处理**
+**主要设置已接入；GUI 交互仍需实机验收。**
 
-当前 `settings/defaults.py` 中存在一些默认字段，但并未全部接入实际行为。设置窗口不能展示“看似可用、实际无效”的选项。
+V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取”的项目接入，或从设置中移除。
 
-### 4.1 已确认需要检查 / 接入的配置项
+### 4.1 已接入的设置
 
-| 设置项 | 当前代码审查结论 | 建议处理 |
-|---|---|---|
-| `show_note_names` | 仅见默认值，未发现显示逻辑 | 实现音名显示，或暂时隐藏 |
-| `show_c_octave_lines` | 仅见默认值，未发现显示逻辑 | 实现 C 八度参考线，或暂时隐藏 |
-| `horizontal_zoom` | 仅见默认值，未发现初始化应用 | 应用为新工程初始水平缩放，或删除 |
-| `vertical_zoom` | 仅见默认值，未发现初始化应用 | 应用为新工程初始垂直缩放，或删除 |
-| `default_low_note` / `default_high_note` | 设置页可编辑，但未发现完整的初始音域应用 | 接入初始可视音域，校验上下界 |
-| `default_note_length` | 设置页可编辑，但绘制流程未读取该值 | 新建音符默认长度应读取此设置 |
-| `snap_on_move` | 设置页可编辑，但移动逻辑仍以场景吸附状态为主 | 明确“绘制吸附”和“移动吸附”是否独立 |
-| `alt_ripple_resize` | 设置页可编辑，但连锁缩放由快捷键逻辑决定 | 让设置真正控制 Alt 连锁缩放，或移除该选项 |
-| `allow_out_of_range` | 仅见默认值，未发现应用逻辑 | 明确音高范围限制策略，接入或删除 |
-| `default_channel` | 设置页可编辑，但新建轨道使用通道分配序列 | 明确默认通道的优先级与共享通道策略 |
-| `stop_returns_to_zero` | 设置页可编辑，但当前 Stop 实现直接归零 | 按设置决定停止后归零或停留当前位置 |
-| 自定义 `cursor_tool` / `pen_tool` 快捷键 | 设置页可编辑，但卷帘键盘事件使用硬编码键值 | 将快捷键设置真正注册到 QAction / Shortcut |
-| 自定义 `toggle_snap` 快捷键 | 设置页可编辑，但卷帘键盘事件使用硬编码 P | 接入快捷键设置 |
-| `theme=system` | 当前只区分 light 与非-light，没有独立系统主题检测 | 实现系统主题检测，或从选项中移除 system |
+| 设置项 | 当前实现 |
+|---|---|
+| show_note_names | 钢琴卷帘音符图元和左侧键盘按设置显示音名 |
+| show_c_octave_lines | 控制钢琴卷帘 C 音八度参考线 |
+| grid_opacity | 控制网格底色、量化线和拍线透明度 |
+| active_note_color / inactive_note_color | 与轨道颜色混合，分别应用于当前轨道和参考轨道音符 |
+| horizontal_zoom / vertical_zoom | 启动空白工程，以及首次打开且没有视图记录的 MIDI 文件时应用 |
+| default_low_note / default_high_note | 用于默认可视音域和初始滚动位置 |
+| default_note_length | 画笔单击创建音符时使用；拖动绘制时由拖动终点决定长度 |
+| snap_on_move | 控制音符移动与拖动复制是否吸附 |
+| alt_ripple_resize | 控制按住 Alt 调整音符长度时是否连锁移动后续音符 |
+| default_tool / default_quantization | 应用于钢琴卷帘初始工具和量化网格 |
+| default_channel | 用于新工程第一条轨道和后续轨道的自动通道分配起点 |
+| stop_returns_to_zero | 控制 Stop 后播放头是否回到 Tick 0 |
+| cursor_tool / pen_tool / toggle_snap | 通过 QAction 应用用户配置的快捷键，卷帘不再用硬编码按键覆盖 |
+| theme=system | 使用当前 Qt 应用调色板判断浅色/深色外观 |
 
-### 4.2 设置系统重构原则
+### 4.2 清理与边界
 
-- 为每个设置项标明：默认值、数据类型、作用范围、读取位置、是否立即生效。
-- 设置窗口 Apply / OK / Cancel 行为应一致且可预测。
-- 修改后立即生效的设置，应在应用时更新实际控件、播放器或编辑器状态。
-- 需要重启才能生效的设置，应明确提示。
-- 已删除或改名的配置项应提供迁移逻辑，避免旧设置文件造成异常。
-- 所有用户可见设置都应有自动化测试或可重复的手动验收步骤。
+- allow_out_of_range 原先仅存在于默认设置，没有实际行为；V0.8.1 从默认配置中移除，避免提供虚假的设置选项。
+- 首次打开无历史视图记录的文件会应用默认视图；已有工程视图记录且启用“恢复上次视图”时，仍优先恢复工程自己的视图。
+- 网格透明度只影响网格和背景参考线，不影响音符透明度。
+- 设置文件中未知或旧字段仍由 SettingsManager 合并保留；删除默认字段不会自动清理用户已有 JSON 中的历史键。
+- 系统主题识别基于 Qt 当前窗口调色板；不同 Windows 主题、Qt Style 和高对比度设置仍需实际核对。
 
 ### 4.3 设置验收清单
 
 - 修改设置后点 Apply，实际功能立即变化。
-- 点 Cancel 不应保存尚未应用的改动。
+- 点 Cancel 不应保存尚未应用的改动；已单独点击 Apply 的改动应保持已应用状态。
 - 重启程序后设置仍然保留。
 - 恢复默认后每个相关控件与实际行为都回到默认状态。
-- 旧版本设置文件可以被安全读取；未知字段不得导致启动失败。
+- 打开一个从未打开的 MIDI 文件时，默认缩放与音域生效；再次打开时恢复工程专属视图。
+- 修改主题、音符颜色、网格透明度、工具快捷键、移动吸附和 Alt 连锁缩放分别验证实际效果。
 
 ---
 
@@ -503,6 +407,8 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
 - `tests/test_recording_transport_math.py`：录音量化、播放倍率时间换算。
+- `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
+- `.github/workflows/ci.yml`：Python 3.11 compileall + unittest，push / pull_request 自动运行。
 
 这些测试不代表完整功能覆盖。后续每个新增功能都应提供对应的单元测试或集成测试。
 
@@ -537,13 +443,13 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 | 版本 | 目标 | 核心内容 |
 |---|---|---|
-| **V0.8.1** | MIDI 兼容性与设置修复 | Program / Bank 事件、多通道、任意 CC、CC7 / CC10 基线、多时间签名、未知事件保留、偏好设置有效性 |
+| **V0.8.1** | MIDI 兼容性与设置修复 | 核心实现完成；等待最新 CI、用户 Windows GUI / MIDI / FluidSynth 验收 |
 | **V0.9.0** | 完整录音系统 | CC / Pitch Bend / Sustain 录音、延迟补偿、多轨录音、Punch In/Out、循环录音、Take |
 | **V0.10.0** | 高级控制器编辑 | 自由曲线绘制、插值、批量选择、复制粘贴、任意 CC、Aftertouch |
 | **V0.11.0** | 原生工程与工作流 | `.xuan` 格式、轨道状态、Marker、Key Signature、Lyrics |
 | **V1.0.0** | 正式版 | 数据兼容性、回归测试、GUI / 硬件 / 干净 Windows 验收、正式安装包和 Release |
 
-**推荐实际执行顺序：** V0.8.1 数据兼容性和设置修复 → V0.9.0 录音增强 → V0.10.0 控制器编辑增强 → V0.11.0 原生工程格式 → V1.0.0 稳定性与发行。
+**推荐实际执行顺序：** V0.8.1 先通过自动化 CI 和用户 Windows 实机回归，再进入 V0.9.0 录音增强 → V0.10.0 控制器编辑增强 → V0.11.0 原生工程格式 → V1.0.0 稳定性与发行。
 
 ---
 
