@@ -265,7 +265,11 @@ class MainWindow(QMainWindow):
         view_state = views.get(key) if key and restore_enabled else None
         if view_state is None and path and restore_enabled:
             view_state = views.get(str(path))
-        view_state = dict(view_state or {"horizontal": 0, "vertical": 0, "pixels_per_beat": 96.0})
+        use_saved_view = view_state is not None
+        if use_saved_view:
+            view_state = dict(view_state)
+        else:
+            view_state = {}
         self._restoring_project_view = True
 
         def apply_restore(final=False):
@@ -273,9 +277,33 @@ class MainWindow(QMainWindow):
                 return
             try:
                 roll = self.piano_roll
+                if not use_saved_view:
+                    horizontal_zoom = max(25, min(375, int(self.settings.get("piano_roll", "horizontal_zoom", 100))))
+                    vertical_zoom = max(60, min(214, int(self.settings.get("piano_roll", "vertical_zoom", 100))))
+                    low = max(0, min(127, int(self.settings.get("piano_roll", "default_low_note", 36))))
+                    high = max(0, min(127, int(self.settings.get("piano_roll", "default_high_note", 96))))
+                    if low > high:
+                        low, high = high, low
+                    row_count = max(1, high - low + 1)
+                    viewport_height = max(1, roll.view.viewport().height())
+                    preferred_row = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
+                    fit_row = max(8, min(30, viewport_height // row_count))
+                    row_height = min(preferred_row, fit_row)
+                    view_state.update({
+                        "horizontal": 0,
+                        "vertical": (127 - high) * row_height,
+                        "pixels_per_beat": 96.0 * horizontal_zoom / 100.0,
+                        "row_height": row_height,
+                    })
+                else:
+                    view_state.setdefault("horizontal", 0)
+                    view_state.setdefault("vertical", 0)
+                    view_state.setdefault("pixels_per_beat", 96.0)
+                    view_state.setdefault("row_height", 14)
                 roll.scene.set_zoom(float(view_state.get("pixels_per_beat", 96.0)))
                 roll.scene.set_vertical_zoom(float(view_state.get("row_height", 14)))
                 roll.keyboard.set_row_height(roll.scene.row_height)
+                roll.keyboard.set_show_note_names(bool(self.settings.get("piano_roll", "show_note_names", True)))
                 # setSceneRect / resize 可能在后续事件循环才更新滚动范围，故在布局稳定后重算位置。
                 QTimer.singleShot(0, lambda: apply_position(final))
             except (RuntimeError, TypeError, ValueError):
