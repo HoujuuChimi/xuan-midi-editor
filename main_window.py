@@ -525,7 +525,8 @@ class MainWindow(QMainWindow):
             self.addAction(action)
         self.cursor_tool_action.triggered.connect(lambda: self.piano_roll.set_tool("cursor"))
         self.pen_tool_action.triggered.connect(lambda: self.piano_roll.set_tool("pen"))
-        self.toggle_snap_action.triggered.connect(self.piano_roll.scene.toggle_snap)
+        # piano_roll 在 _create_central_ui() 中才创建；使用延迟查找，避免启动阶段访问未初始化属性。
+        self.toggle_snap_action.triggered.connect(lambda: self.piano_roll.scene.toggle_snap())
         self.zoom_in_action = QAction("放大", self); self.zoom_in_action.setShortcut(QKeySequence("Ctrl+="))
         self.zoom_out_action = QAction("缩小", self); self.zoom_out_action.setShortcut(QKeySequence("Ctrl+-"))
         self.fit_pitch_action = QAction("自动适应音域", self)
