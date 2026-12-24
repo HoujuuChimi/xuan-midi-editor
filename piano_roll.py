@@ -5,7 +5,7 @@ from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPoint, QTimer
 from PyQt6.QtGui import QBrush, QColor, QPen, QPainter, QFont, QTransform, QPolygon, QPalette
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGraphicsView,
                              QGraphicsScene, QGraphicsItem, QGraphicsRectItem, QGraphicsLineItem,
-                             QMenu, QInputDialog)
+                             QGraphicsSimpleTextItem, QMenu, QInputDialog)
 
 from midi_model import MidiProject, MidiNote
 from commands import (AddNoteCommand, AddNotesCommand, DeleteNoteCommand, DeleteNotesCommand,
@@ -205,7 +205,10 @@ class PianoRollScene(QGraphicsScene):
         self.render_track()
 
     def set_vertical_zoom(self, row_height: float):
-        self.row_height = max(8, min(30, int(round(row_height))))
+        new_height = max(8, min(30, int(round(row_height))))
+        if new_height == self.row_height:
+            return
+        self.row_height = new_height
         self.render_track()
 
     def copy_selected_notes(self):
