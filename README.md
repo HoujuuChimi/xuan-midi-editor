@@ -2,8 +2,8 @@
 
 **Xuan MIDI Editor（弦）** 是一款使用 Python + PyQt6 开发的桌面 MIDI 编辑器，采用钢琴卷帘作为主要编辑界面，支持多轨 MIDI 编辑、控制器自动化、Tempo Map、FluidSynth 软件音源，以及 MIDI 设备选择和外部键盘录音。
 
-> **当前版本：V0.8.0（源码预览版）**  
-> 项目仍在持续开发。常规编辑与控制器功能已经历多轮实际使用测试；V0.8.0 新增的 MIDI 设备与实时录音功能尚未完成真实外部 MIDI 键盘和不同 Windows 驱动环境下的全面验证。请阅读下方“当前限制”。
+> **当前版本：V0.8.1（开发候选版）**  
+> 本版本重点完善标准 MIDI 导入/导出兼容性、事件通道与顺序保留、变拍号时间轴，以及偏好设置的实际应用。GitHub Actions 会运行语法编译和自动化测试；真实 Windows GUI、音频设备及外部 MIDI 键盘仍需用户环境验证。
 
 界面目前以中文为主。
 
@@ -32,6 +32,18 @@
   - Sustain Pedal（延音踏板）
 - 控制器事件支持创建、移动、删除，并接入撤销/重做。
 - 控制器数据通过标准 MIDI 控制器和弯音事件保存、加载。
+- 时间轴、小节/拍位置和节拍器支持多个 Time Signature 变化。
+- 控制器网格跟随变拍号；支持网格透明度、音符强调色和音名显示等偏好设置。
+
+### MIDI 文件兼容性（V0.8.1）
+
+- 保留每个音符和控制器事件的 MIDI Channel，支持单个来源轨道混合多个通道。
+- 保留中途 Program Change、Bank Select（CC0/CC32）和未提供专属编辑界面的原始 MIDI 消息。
+- 保留任意 CC、Aftertouch、Polyphonic Key Pressure、SysEx、歌词、Marker、Key Signature 等原始消息。
+- 保留 Note Off release velocity，以及同一 Tick 内导入事件的原始顺序。
+- 保留多个 Tempo 和 Time Signature 变化；导入/导出时采用 PPQ/Ticks per Beat 时间轴。
+- CC7/CC10 默认值与自动化事件分开处理，避免把后段数值误写为起始值。
+- 当前无法安全转换 MIDI Type 2 和 SMPTE 时间码格式；导入时会明确提示，而不是静默错读。
 
 ### 播放与音源
 
@@ -41,7 +53,7 @@
 - 支持多轨播放、轨道静音/独奏、播放头定位、暂停与继续。
 - 播放速度倍率可独立于工程 BPM 和 Tempo Map 调整，不会改写工程速度事件。
 
-### MIDI 设备与录音（V0.8.0）
+### MIDI 设备与录音（V0.8.0 起）
 
 - 枚举、刷新并选择 MIDI 输入设备和 MIDI 输出设备。
 - 接收外部 MIDI 键盘的 Note On / Note Off 消息。
@@ -101,7 +113,7 @@ python main.py
 - 当播放后端切换为 FluidSynth 时，声音由软件合成器产生，不会通过所选的硬件 MIDI 输出端口发出。
 - 没有外部 MIDI 键盘时，仍可使用普通工程编辑功能；录音功能需要可用的 MIDI 输入端口。
 
-V0.8.0 当前录制外部键盘的 Note On / Note Off 音符消息；输入端的 CC、Pitch Bend 等控制器消息尚不纳入实时录音。
+当前实时录音主要处理外部键盘的 Note On / Note Off 音符消息；输入端的 CC、Pitch Bend 等控制器消息尚不纳入实时录音。
 
 ## FluidSynth 与 SoundFont（可选）
 
@@ -126,7 +138,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q .
 ```
 
-当前测试文件主要覆盖控制器 MIDI 保存/加载往返，以及录音量化和播放倍率换算等基础逻辑。自动化测试不能代替完整 GUI、音频输出、MIDI 驱动和真实硬件测试。
+当前测试文件覆盖控制器 MIDI 往返、录音量化与播放倍率，以及 V0.8.1 新增的多通道、Program/Bank、任意 CC、Aftertouch、SysEx、歌词/标记、Note Off release velocity、同 Tick 事件顺序、Tempo/Time Signature Map 和不支持时间格式的显式拒绝。自动化测试不能代替完整 GUI、音频输出、MIDI 驱动和真实硬件测试。
 
 ## 构建 Windows 版本
 
@@ -157,18 +169,19 @@ python build_windows.py --allow-missing-soundfont --clean
 
 ## 当前限制与已知事项
 
-- V0.8.0 的外部 MIDI 键盘录音、设备枚举和实际输出仍需要在不同 MIDI 设备、驱动及 Windows 环境中进一步验证。
+- V0.8.0 引入的外部 MIDI 键盘录音、设备枚举和实际输出仍需要在不同 MIDI 设备、驱动及 Windows 环境中进一步验证。
 - 当前实时录音仅处理 Note On / Note Off，不录制输入端的 CC、Pitch Bend 等控制器消息。
 - 没有附带 FluidSynth DLL 或默认 SoundFont；FluidSynth 需要用户自行准备运行库和音色文件。
 - 普通 MIDI 输出设备选择与 FluidSynth 软件合成器是两条不同的输出路径。
 - 项目当前没有提供已完成全面硬件验收的免安装 Windows 发行包。
+- MIDI Type 2（独立序列）和 SMPTE 时间码时间基准暂不支持；请先转换为 Type 0/1、PPQ 时间基准后再导入。
 
 ## 反馈与问题报告
 
 欢迎通过 GitHub Issues 报告问题或提出建议。提交问题时，请尽量附上：
 
 - Windows 版本与 Python 版本。
-- 编辑器版本（例如 V0.8.0）。
+- 编辑器版本（例如 V0.8.1）。
 - 使用的播放后端（MIDI 或 FluidSynth）。
 - MIDI 设备名称、驱动信息，以及可重复的操作步骤。
 - 相关错误信息或终端输出。
@@ -183,5 +196,5 @@ python build_windows.py --allow-missing-soundfont --clean
 
 ---
 
-**项目版本：V0.8.0**  
+**项目版本：V0.8.1（开发候选版）**  
 **项目状态：持续开发中**
