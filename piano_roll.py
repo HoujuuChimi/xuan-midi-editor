@@ -486,7 +486,6 @@ class PianoRollScene(QGraphicsScene):
             return
 
         if isinstance(item, NoteItem) and item.track_index == self.track_index:
-            self._crosshair_focus_note_id = item.note_id
             # Alt+拖动音符主体用于复制；Alt+拖动右边缘仍保留原有的连锁缩放行为。
             local_pos = item.mapFromScene(pos)
             on_right_edge = item.rect().right() - local_pos.x() <= 8.0
@@ -494,6 +493,8 @@ class PianoRollScene(QGraphicsScene):
                 if not item.isSelected():
                     self.clearSelection()
                     item.setSelected(True)
+                self._crosshair_focus_note_id = item.note_id
+                self._update_crosshair()
                 self._start_state(NoteCopyMoveEditState(self, item), pos, event)
                 return
             ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
@@ -506,6 +507,8 @@ class PianoRollScene(QGraphicsScene):
                 if not ctrl:
                     self.clearSelection()
                 item.setSelected(True)
+            self._crosshair_focus_note_id = item.note_id
+            self._update_crosshair()
 
             if on_right_edge:
                 state = NoteResizeEditState(
