@@ -41,6 +41,7 @@ class SettingsDialog(QDialog):
         self._check(f, "piano_roll", "show_other_tracks", "显示其他轨道音符")
         self._check(f, "piano_roll", "show_note_names", "在音符上显示音名")
         self._check(f, "piano_roll", "show_c_octave_lines", "突出显示 C 音八度参考线")
+        self._check(f, "piano_roll", "crosshair_hide_on_leave", "鼠标离开钢琴卷帘时隐藏十字定位线")
         self._check(f, "grid", "show_grid", "显示钢琴卷帘网格")
         self._spin(f, "grid", "grid_opacity", "网格不透明度（%）", 0, 100)
         self._check(f, "piano_roll", "show_bar_lines", "显示小节线")
