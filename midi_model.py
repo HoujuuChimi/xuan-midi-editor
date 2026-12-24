@@ -374,6 +374,14 @@ class MidiProject:
     def load(self, filename: str) -> None:
         """读取标准 MIDI；保留当前编辑器尚不能专门编辑的原始消息。"""
         mid = mido.MidiFile(filename)
+        if int(mid.type) == 2:
+            raise ValueError(
+                "暂不支持 MIDI Type 2（各轨道是独立序列）。请先转换为 Type 0 或 Type 1 后再导入。"
+            )
+        if int(mid.ticks_per_beat) <= 0:
+            raise ValueError(
+                "暂不支持 SMPTE 时间码格式的 MIDI。当前编辑器需要基于 PPQ/Ticks per Beat 的 MIDI 文件。"
+            )
         self.ticks_per_beat = max(1, int(mid.ticks_per_beat or 480))
         self.tempo_bpm = 120
         tempo_events = []
