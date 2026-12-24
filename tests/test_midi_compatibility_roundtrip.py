@@ -188,6 +188,38 @@ class MidiCompatibilityRoundTripTests(unittest.TestCase):
             ]
             self.assertEqual(messages, original_order)
 
+    def test_rejects_midi_type_two_instead_of_merging_independent_sequences(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "type2.mid"
+            midi = mido.MidiFile(type=2, ticks_per_beat=480)
+            midi.tracks.append(mido.MidiTrack([
+                mido.Message("note_on", note=60, velocity=80, time=0),
+                mido.Message("note_off", note=60, velocity=0, time=480),
+            ]))
+            midi.tracks.append(mido.MidiTrack([
+                mido.Message("note_on", note=64, velocity=80, time=0),
+                mido.Message("note_off", note=64, velocity=0, time=240),
+            ]))
+            midi.save(path)
+            with self.assertRaisesRegex(ValueError, "MIDI Type 2"):
+                MidiProject().load(str(path))
+
+    def test_rejects_smpte_timing_instead_of_treating_it_as_ppq(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "smpte.mid"
+            midi = mido.MidiFile(type=1, ticks_per_beat=480)
+            midi.tracks.append(mido.MidiTrack([
+                mido.Message("note_on", note=60, velocity=80, time=0),
+                mido.Message("note_off", note=60, velocity=0, time=480),
+            ]))
+            midi.save(path)
+            data = bytearray(path.read_bytes())
+            # MIDI header division: -25 frames per second, 40 ticks per frame.
+            data[12:14] = bytes((0xE7, 40))
+            path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "SMPTE"):
+                MidiProject().load(str(path))
+
     def test_default_channel_is_used_for_new_tracks(self):
         project = MidiProject(default_channel=4)
         self.assertEqual(project.tracks[0].channel, 4)
