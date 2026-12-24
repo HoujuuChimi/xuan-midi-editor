@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPoint, QTimer
-from PyQt6.QtGui import QBrush, QColor, QPen, QPainter, QFont, QTransform, QPolygon
+from PyQt6.QtGui import QBrush, QColor, QPen, QPainter, QFont, QTransform, QPolygon, QPalette
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGraphicsView,
                              QGraphicsScene, QGraphicsItem, QGraphicsRectItem, QGraphicsLineItem,
                              QMenu, QInputDialog)
@@ -60,6 +60,13 @@ class NoteItem(QGraphicsRectItem):
             color.setHsv(h, max(35, int(sat * 0.42)), min(220, int(val * 0.92)), 175)
             self.setBrush(QBrush(color))
             self.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 245), 1))
+        if scene_ref.display_preferences.get("show_note_names", True) and width >= 28 and note_height >= 11:
+            label = QGraphicsSimpleTextItem(note_name(note.pitch), self)
+            label.setBrush(QBrush(QColor("#f4f7fb" if editable else "#d7dce4")))
+            font = QFont("Segoe UI", max(6, min(9, int(note_height) - 3)))
+            label.setFont(font)
+            label.setPos(3, max(0, (note_height - label.boundingRect().height()) / 2))
+            label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, editable)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         # 仅当前可编辑轨道需要悬停光标反馈；幽灵参考音符不注册 hover 事件。
@@ -104,10 +111,14 @@ class PianoRollScene(QGraphicsScene):
         self.tool = CURSOR_TOOL
         self.row_height = ROW_HEIGHT
         self.grid_unit = 120
+        self.default_note_length = 120
+        self.snap_on_move = True
+        self.alt_ripple_resize = True
         self.note_clipboard = []
         self.display_preferences = {
-            "show_other_tracks": True, "show_grid": True, "show_bar_lines": True,
-            "show_beat_lines": True, "show_subdivision_lines": True, "grid_opacity": 100,
+            "show_other_tracks": True, "show_note_names": True, "show_c_octave_lines": True,
+            "show_grid": True, "show_bar_lines": True, "show_beat_lines": True,
+            "show_subdivision_lines": True, "grid_opacity": 100,
             "active_note_color": "#419bd7", "background_color": "#1f2228", "playhead_color": "#f5504b",
         }
         self.playhead_tick = 0
@@ -272,7 +283,7 @@ class PianoRollScene(QGraphicsScene):
                      if item.track_index == self.track_index and item.note_id == note_id), None)
 
     def apply_display_preferences(self, preferences: dict):
-        """应用偏好设置中的网格、背景和跨轨道显示选项。"""
+        """应用网格、音名、八度参考线、背景和跨轨道显示选项。"""
         self.display_preferences.update(preferences)
         self.render_track()
         self.update()
@@ -487,71 +498,58 @@ class PianoRollScene(QGraphicsScene):
         bottom = min((MAX_PITCH - MIN_PITCH + 1) * row_h,
                      int(rect.bottom() // row_h + 1) * row_h)
 
-        # 音高行底色：黑键对应行稍暗；每个 C 音所在八度行增加辨识度。
+        # 音高行底色：黑键对应行稍暗；C 音行可按偏好设置突出显示。
+        show_c_lines = self.display_preferences.get("show_c_octave_lines", True)
         for y in range(top, bottom, row_h):
             row = int(y // row_h)
             pitch = MAX_PITCH - row
-            if pitch % 12 == 0:
-                fill = QColor(49, 57, 68)       # C 音 / 八度参考行
+            if pitch % 12 == 0 and show_c_lines:
+                fill = QColor(49, 57, 68)
             elif pitch % 12 in (1, 3, 6, 8, 10):
-                fill = QColor(35, 38, 44)       # 黑键对应音高行
+                fill = QColor(35, 38, 44)
             else:
-                fill = QColor(43, 47, 54)       # 白键对应音高行
+                fill = QColor(43, 47, 54)
             painter.fillRect(QRectF(rect.left(), y, rect.width(), row_h), fill)
-
-            # 半音行分隔线
             painter.setPen(QPen(QColor(66, 72, 82), 0.7))
             painter.drawLine(QPoint(int(rect.left()), y), QPoint(int(rect.right()), y))
-            if pitch % 12 == 0:
+            if pitch % 12 == 0 and show_c_lines:
                 painter.setPen(QPen(QColor(91, 105, 122), 1.1))
                 painter.drawLine(QPoint(int(rect.left()), y), QPoint(int(rect.right()), y))
 
-        # 以拍号分母定义一拍的 tick 长度，例如 6/8 中一拍为八分音符。
         tpb = max(1, int(self.project.ticks_per_beat))
-        beat_ticks = max(1.0, tpb * 4.0 / max(1, self.project.denominator))
-        beats_per_bar = max(1.0, float(self.project.numerator))
-        bar_ticks = beat_ticks * beats_per_bar
         ppb = max(1.0, self.pixels_per_beat)
         ticks_per_pixel = tpb / ppb
+        left_tick = max(0, int(self.x_to_tick(rect.left())))
+        right_tick = max(left_tick, int(self.x_to_tick(rect.right())))
+        meter_ticks = list(self.project.iter_meter_ticks(left_tick, right_tick))
+        meter_tick_set = {tick for tick, _is_bar, _bar, _beat in meter_ticks}
 
-        left_tick = max(0.0, self.x_to_tick(rect.left()))
-        right_tick = max(left_tick, self.x_to_tick(rect.right()))
-
-        # 量化细分线：当间距过窄时自动跳过，避免缩小时网格糊成一片。
+        # 量化细分线：仅跳过真正的拍点，不依赖一个固定的全局拍号。
         q = max(1, int(self.quantization))
         q_px = q / ticks_per_pixel
         if q_px >= 5.0 and self.display_preferences.get("show_subdivision_lines", True):
-            first_q = int(left_tick // q)
-            last_q = int(right_tick // q) + 1
+            first_q = left_tick // q
+            last_q = right_tick // q + 1
             for qi in range(first_q, last_q + 1):
                 tick = qi * q
+                if tick in meter_tick_set:
+                    continue
                 x = self.tick_to_x(tick)
-                if x < rect.left() - 1 or x > rect.right() + 1:
-                    continue
-                # 小节线和拍线由下面更醒目的层级绘制。
-                if abs(tick / beat_ticks - round(tick / beat_ticks)) < 1e-6:
-                    continue
-                painter.setPen(QPen(QColor(54, 60, 69), 0.6))
-                painter.drawLine(QPoint(int(round(x)), int(rect.top())),
-                                 QPoint(int(round(x)), int(rect.bottom())))
+                if rect.left() - 1 <= x <= rect.right() + 1:
+                    painter.setPen(QPen(QColor(54, 60, 69), 0.6))
+                    painter.drawLine(QPoint(int(round(x)), int(rect.top())),
+                                     QPoint(int(round(x)), int(rect.bottom())))
 
-        # 拍线与小节线：始终显示，层级和对比度明显高于量化线。
-        first_beat = int(left_tick // beat_ticks)
-        last_beat = int(right_tick // beat_ticks) + 1
-        for beat_index in range(first_beat, last_beat + 1):
-            tick = beat_index * beat_ticks
+        for tick, is_bar, _bar_number, _beat_number in meter_ticks:
             x = self.tick_to_x(tick)
             if x < rect.left() - 1 or x > rect.right() + 1:
                 continue
-            is_bar = (beat_index % int(beats_per_bar) == 0)
             if is_bar and not self.display_preferences.get("show_bar_lines", True):
                 continue
             if not is_bar and not self.display_preferences.get("show_beat_lines", True):
                 continue
-            if is_bar:
-                color, width = QColor(139, 151, 168), 1.5
-            else:
-                color, width = QColor(91, 101, 116), 0.9
+            color, width = ((QColor(139, 151, 168), 1.5) if is_bar
+                            else (QColor(91, 101, 116), 0.9))
             painter.setPen(QPen(color, width))
             painter.drawLine(QPoint(int(round(x)), int(rect.top())),
                              QPoint(int(round(x)), int(rect.bottom())))
@@ -831,56 +829,53 @@ class RulerWidget(QWidget):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(27, 29, 34))
         ppb = self.pixels_per_beat
-        beats_per_bar = self.project.numerator * (4 / self.project.denominator)
         left = self.scroll_value
-        first_bar = max(0, int(left / (ppb * beats_per_bar)))
-        last_bar = int((left + self.width()) / (ppb * beats_per_bar)) + 2
         painter.setFont(QFont("Arial", 8))
-        # 直尺式时间刻度：随缩放自动选择拍、半拍、四分之一拍或更细分度。
-        if ppb >= 280:
-            subdivisions = 8
-        elif ppb >= 100:
-            subdivisions = 4
-        elif ppb >= 52:
-            subdivisions = 2
-        elif ppb >= 26:
-            subdivisions = 2
-        else:
-            subdivisions = 1
+        # 直尺刻度按每个拍号区段独立绘制；拍号变化点会重新开始小节计数。
         tpb = max(1, int(self.project.ticks_per_beat))
-        step_ticks = max(1.0, tpb / subdivisions)
-        step_px = ppb / subdivisions
-        left_tick = max(0.0, left / max(1.0, ppb) * tpb)
-        right_tick = (left + self.width()) / max(1.0, ppb) * tpb
-        first_step = int(left_tick // step_ticks)
-        last_step = int(right_tick // step_ticks) + 1
-        for index in range(first_step, last_step + 1):
-            tick = index * step_ticks
-            x = tick / tpb * ppb - left
-            if x < -1 or x > self.width() + 1:
-                continue
-            is_beat = abs(tick / tpb - round(tick / tpb)) < 1e-5
-            is_bar = is_beat and (round(tick / tpb) % max(1, int(beats_per_bar)) == 0)
-            if is_bar:
-                color, y0, y1 = QColor(170, 175, 185), 15, 39
-            elif is_beat:
-                color, y0, y1 = QColor(125, 135, 150), 23, 39
+        left_tick = max(0, int(left / max(1.0, ppb) * tpb))
+        right_tick = max(left_tick, int((left + self.width()) / max(1.0, ppb) * tpb))
+        meter_beats = list(self.project.iter_meter_ticks(left_tick, right_tick))
+        for beat_tick, is_bar, bar_number, beat_number in meter_beats:
+            beat_px = (self.project.beat_ticks_at_tick(beat_tick) / tpb) * ppb
+            if beat_px >= 280:
+                subdivisions = 8
+            elif beat_px >= 100:
+                subdivisions = 4
+            elif beat_px >= 52:
+                subdivisions = 2
+            elif beat_px >= 26:
+                subdivisions = 2
             else:
-                color, y0, y1 = QColor(75, 83, 96), 31 if subdivisions >= 4 else 27, 39
-            painter.setPen(QPen(color, 1 if is_beat else 0.7))
-            painter.drawLine(int(round(x)), y0, int(round(x)), y1)
-            # 放大到足以辨认时显示小格读数：优先显示拍内细分序号，避免拥挤。
-            if step_px >= 18:
-                beat_number = int(tick // tpb) + 1
-                sub_number = int(round((tick % tpb) / step_ticks))
-                label = str(beat_number) if is_beat else f"{beat_number}.{sub_number}"
-                if x + 24 < self.width():
-                    painter.setPen(QColor(190, 196, 205) if is_beat else QColor(125, 133, 145))
-                    painter.drawText(int(x + 3), 13 if is_beat else 29, label)
-            if is_bar:
-                bar_number = int(round(tick / tpb / max(1.0, beats_per_bar))) + 1
-                painter.setPen(QColor(220, 224, 232))
-                painter.drawText(int(x + 3), 11, f"{bar_number}小节")
+                subdivisions = 1
+            sub_ticks = max(1.0, self.project.beat_ticks_at_tick(beat_tick) / subdivisions)
+            step_px = beat_px / subdivisions
+            for sub_index in range(subdivisions):
+                tick = int(round(beat_tick + sub_index * sub_ticks))
+                x = tick / tpb * ppb - left
+                if x < -1 or x > self.width() + 1:
+                    continue
+                is_subdivision = sub_index > 0
+                is_beat = sub_index == 0
+                if is_bar and is_beat:
+                    color, y0, y1 = QColor(170, 175, 185), 15, 39
+                elif is_beat:
+                    color, y0, y1 = QColor(125, 135, 150), 23, 39
+                else:
+                    color, y0, y1 = QColor(75, 83, 96), 31 if subdivisions >= 4 else 27, 39
+                painter.setPen(QPen(color, 1 if is_beat else 0.7))
+                painter.drawLine(int(round(x)), y0, int(round(x)), y1)
+                if step_px >= 18 and is_subdivision:
+                    label = f"{beat_number}.{sub_index}"
+                    if x + 28 < self.width():
+                        painter.setPen(QColor(125, 133, 145))
+                        painter.drawText(int(x + 3), 29, label)
+                if is_beat and x + 24 < self.width():
+                    painter.setPen(QColor(190, 196, 205))
+                    painter.drawText(int(x + 3), 13, str(beat_number))
+                if is_bar and is_beat:
+                    painter.setPen(QColor(220, 224, 232))
+                    painter.drawText(int(x + 3), 11, f"{bar_number}小节")
         painter.setPen(QPen(QColor(75, 79, 87), 1))
         painter.drawLine(0, 40, self.width(), 40)
 
@@ -922,6 +917,7 @@ class KeyboardWidget(QWidget):
         self.scroll_value = 0
         self.row_height = ROW_HEIGHT
         self.active_pitch = None
+        self.show_note_names = True
         self._highlight_timer = QTimer(self)
         self._highlight_timer.setSingleShot(True)
         self._highlight_timer.timeout.connect(self._clear_highlight)
@@ -935,6 +931,10 @@ class KeyboardWidget(QWidget):
 
     def set_row_height(self, value: int):
         self.row_height = max(8, int(value))
+        self.update()
+
+    def set_show_note_names(self, enabled: bool):
+        self.show_note_names = bool(enabled)
         self.update()
 
     def pitch_at(self, y: int):
@@ -983,7 +983,7 @@ class KeyboardWidget(QWidget):
             painter.fillRect(1, y, key_width, row_h - 1, color)
             painter.setPen(QPen(QColor(105, 108, 115), 0.6))
             painter.drawRect(1, y, key_width, row_h - 1)
-            if pitch % 12 == 0 and row_h >= 10:
+            if self.show_note_names and pitch % 12 == 0 and row_h >= 10:
                 painter.setPen(QColor(20, 22, 25) if not black else QColor(245, 245, 245))
                 painter.setFont(QFont("Arial", max(6, min(8, row_h - 3))))
                 painter.drawText(46, y + max(8, row_h - 3), note_name(pitch))
@@ -1018,7 +1018,8 @@ class PianoRollWidget(QWidget):
         self.controller_lane = ControllerLaneWidget(self, project, undo_stack, changed_callback, self)
         self.keyboard.notePressed.connect(self.keyboardPreviewPressed.emit)
         self.keyboard.noteReleased.connect(self.keyboardPreviewReleased.emit)
-        self.ruler_label = QLabel(f"{project.numerator}/{project.denominator}")
+        initial_num, initial_den = project.time_signature_at_tick(0)
+        self.ruler_label = QLabel(f"{initial_num}/{initial_den}")
         self.ruler_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.ruler_label.setFixedWidth(KEYBOARD_WIDTH)
 
@@ -1173,9 +1174,14 @@ class PianoRollWidget(QWidget):
     def set_playhead(self, tick: int):
         self.scene.set_playhead(tick)
         self.ruler.set_playhead(tick)
+        numerator, denominator = self.project.time_signature_at_tick(tick)
+        label = f"{numerator}/{denominator}"
+        if self.ruler_label.text() != label:
+            self.ruler_label.setText(label)
 
     def apply_display_preferences(self, preferences: dict):
         self.scene.apply_display_preferences(preferences)
+        self.keyboard.set_show_note_names(bool(preferences.get("show_note_names", True)))
 
     def ensure_playhead_visible(self, tick: int):
         """仅在播放头位于视口外时定位；位于可见范围内时完全保持当前视图。"""
