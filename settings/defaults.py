@@ -8,6 +8,7 @@ DEFAULT_SETTINGS = {
         "follow_playhead": True, "follow_mode": "edge", "follow_trigger_percent": 85,
         "show_other_tracks": True, "show_note_names": True, "show_c_octave_lines": True,
         "show_bar_lines": True, "show_beat_lines": True, "show_subdivision_lines": True,
+        "crosshair_hide_on_leave": False,
         "default_low_note": 36, "default_high_note": 96, "horizontal_zoom": 100, "vertical_zoom": 100,
     },
     "grid": {"show_grid": True, "grid_opacity": 100, "snap_enabled": True},
