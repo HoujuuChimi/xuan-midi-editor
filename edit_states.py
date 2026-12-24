@@ -114,7 +114,7 @@ class NoteCopyMoveEditState(EditState):
             return
         color = QColor(getattr(track, "color", "#419bd7"))
         for note in self.source_notes:
-            clone = self.scene.project.create_note(note.start, note.duration, note.pitch, note.velocity)
+            clone = self.scene.project.create_note(note.start, note.duration, note.pitch, note.velocity, channel=getattr(note, "channel", None))
             self.new_notes.append(clone)
             preview = QGraphicsRectItem(0, 0, self.scene.duration_to_width(clone.duration),
                                         self.scene.row_height - 1)
@@ -133,7 +133,9 @@ class NoteCopyMoveEditState(EditState):
         dy = pos.y() - self.press_pos.y()
         primary = self.source_notes[0]
         raw_delta = dx / max(1.0, self.scene.pixels_per_beat) * self.scene.project.ticks_per_beat
-        target = self.scene.snap_tick(primary.start + raw_delta)
+        raw_target = primary.start + raw_delta
+        target = (self.scene.snap_tick(raw_target) if self.scene.snap_on_move
+                  else max(0, int(round(raw_target))))
         self.delta_tick = target - primary.start
         self.delta_pitch = int(round(-dy / max(1, self.scene.row_height)))
         for note, preview in zip(self.new_notes, self.preview_items):
