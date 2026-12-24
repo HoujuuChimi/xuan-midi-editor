@@ -22,7 +22,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install test dependency
-        run: python -m pip install --upgrade pip mido>=1.3
+        run: python -m pip install --upgrade pip "mido>=1.3"
       - name: Compile Python sources
         run: python -m compileall -q .
       - name: Run unit tests
