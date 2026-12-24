@@ -383,6 +383,9 @@ class MainWindow(QMainWindow):
 
     def _apply_preferences(self):
         self._configure_autosave_timer()
+        # 默认通道只影响之后创建的轨道，不改写当前工程已有轨道/音符的 Channel。
+        self.project.default_channel = max(1, min(16, int(
+            self.settings.get("midi", "default_channel", 1)))) - 1
         self.player.loop_enabled = bool(self.settings.get("playback", "loop_enabled", False))
         self.player.metronome_enabled = bool(self.settings.get("playback", "metronome_enabled", False))
         if hasattr(self, "loop_button"):
