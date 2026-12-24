@@ -706,6 +706,19 @@ class PianoRollView(QGraphicsView):
         self.setBackgroundBrush(QBrush(Qt.BrushStyle.NoBrush))
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
+        self._crosshair_viewport_pos = QPoint(0, 0)
+        self._crosshair_has_viewport_pos = False
+        self._crosshair_mouse_inside = False
+        self.horizontalScrollBar().valueChanged.connect(self._refresh_crosshair_from_viewport)
+        self.verticalScrollBar().valueChanged.connect(self._refresh_crosshair_from_viewport)
+
+    def _refresh_crosshair_from_viewport(self, *_):
+        """视图滚动时保持十字线落在鼠标的屏幕位置，而非旧场景坐标。"""
+        if not self._crosshair_mouse_inside or not self._crosshair_has_viewport_pos:
+            return
+        scene = self.scene()
+        if isinstance(scene, PianoRollScene):
+            scene.set_mouse_position(self.mapToScene(self._crosshair_viewport_pos))
 
     def viewportEvent(self, event):
         # 在 viewport 层跟踪鼠标，确保悬停事件不论落在音符上还是网格空白处都能更新定位线。
@@ -713,11 +726,13 @@ class PianoRollView(QGraphicsView):
         scene = self.scene()
         if isinstance(scene, PianoRollScene):
             event_type = event.type()
-            if event_type in (QEvent.Type.MouseMove, QEvent.Type.Wheel):
-                scene.set_mouse_position(self.mapToScene(event.position().toPoint()))
-            elif event_type == QEvent.Type.Enter:
-                scene.set_mouse_inside(True)
+            if event_type in (QEvent.Type.MouseMove, QEvent.Type.Wheel, QEvent.Type.Enter):
+                self._crosshair_viewport_pos = event.position().toPoint()
+                self._crosshair_has_viewport_pos = True
+                self._crosshair_mouse_inside = True
+                scene.set_mouse_position(self.mapToScene(self._crosshair_viewport_pos))
             elif event_type == QEvent.Type.Leave:
+                self._crosshair_mouse_inside = False
                 scene.set_mouse_inside(False)
         return result
 
