@@ -629,44 +629,60 @@ class MidiPlayer(QObject):
         self.current_tick = max(0, int(tick))
         has_solo = any(track.solo for track in self.project.tracks)
 
-        # 属性事件立即发送，保证 seek / resume / 实时静音切换后音色状态正确。
+        # 按 MIDI Channel 重建 seek 位置的最后状态。把默认轨道属性、已编辑控制器
+        # 和保留的原始 Program / Bank / CC / Aftertouch 统一排序，避免先后顺序错乱。
         for track in self.project.tracks:
             if track.mute or (has_solo and not track.solo):
                 continue
-            channel = self._safe_midi_int(track.channel, 0, 15)
-            self._send_message(self._playback_message(
-                "program_change", channel=channel,
-                program=self._safe_midi_int(track.program, 0, 127)))
-            self._send_message(self._playback_message(
-                "control_change", channel=channel, control=7,
-                value=self._safe_midi_int(track.volume, 0, 127, 100)))
-            self._send_message(self._playback_message(
-                "control_change", channel=channel, control=10,
-                value=self._safe_midi_int(track.pan, 0, 127, 64)))
-            # seek/resume 时恢复当前位置之前最近一次控制器状态，避免定位后
-            # 调制、声像、表情、弯音或延音状态与时间轴显示不一致。
-            latest = {}
+            default_channel = self._safe_midi_int(track.channel, 0, 15)
+            state_events = {}
+
+            def remember_state(key, event_tick, source_order, event_id, message):
+                order_key = (int(event_tick), int(source_order), int(event_id))
+                previous = state_events.get(key)
+                if previous is None or order_key > previous[0]:
+                    state_events[key] = (order_key, message)
+
+            remember_state(
+                (default_channel, "program"), -1, -1, 0,
+                self._playback_message("program_change", channel=default_channel,
+                                       program=self._safe_midi_int(track.program, 0, 127)))
+            remember_state(
+                (default_channel, "cc", 7), -1, -1, 1,
+                self._playback_message("control_change", channel=default_channel, control=7,
+                                       value=self._safe_midi_int(track.volume, 0, 127, 100)))
+            remember_state(
+                (default_channel, "cc", 10), -1, -1, 2,
+                self._playback_message("control_change", channel=default_channel, control=10,
+                                       value=self._safe_midi_int(track.pan, 0, 127, 64)))
+
             for controller_event in getattr(track, "controller_events", ()):
                 try:
                     event_tick = max(0, int(controller_event.tick))
                     if event_tick > self.current_tick:
                         continue
-                    event_channel = channel if controller_event.channel is None else self._safe_midi_int(controller_event.channel, 0, 15)
+                    event_channel = (default_channel if controller_event.channel is None
+                                     else self._safe_midi_int(controller_event.channel, 0, 15))
                     kind = str(controller_event.kind)
-                    key = (event_channel, kind)
-                    event_order = (event_tick, int(controller_event.event_id))
-                    previous = latest.get(key)
-                    if previous is None or event_order > previous[0]:
-                        latest[key] = (event_order, int(controller_event.value))
+                    message = self._controller_message(kind, controller_event.value, event_channel)
+                    if message is None:
+                        continue
+                    if kind == "pitch_bend":
+                        key = (event_channel, "pitchwheel")
+                    else:
+                        control = {"cc1": 1, "cc7": 7, "cc10": 10,
+                                   "cc11": 11, "sustain": 64}.get(kind)
+                        if control is None:
+                            continue
+                        key = (event_channel, "cc", control)
+                    source_order = getattr(controller_event, "source_order", None)
+                    if source_order is None:
+                        source_order = 1_000_000_000 + int(controller_event.event_id)
+                    remember_state(key, event_tick, source_order,
+                                   int(controller_event.event_id), message)
                 except (AttributeError, TypeError, ValueError, OverflowError):
                     continue
-            for (event_channel, kind), (_event_order, value) in latest.items():
-                message = self._controller_message(kind, value, event_channel)
-                if message is not None:
-                    self._send_message(message)
-            # 恢复原始 MIDI Channel 状态（Program、Bank Select、通用 CC、弯音等）。
-            # 同一状态只重发当前 Tick 之前最后一条消息；不重放历史音符或 SysEx。
-            raw_state = {}
+
             for raw in getattr(track, "raw_events", ()):
                 try:
                     if raw.is_meta or int(raw.tick) > self.current_tick:
@@ -687,14 +703,13 @@ class MidiPlayer(QObject):
                         key = (int(channel_value), "polytouch", int(message.note))
                     else:
                         continue
-                    event_order = (int(raw.tick), int(raw.order), int(raw.event_id))
-                    previous = raw_state.get(key)
-                    if previous is None or event_order > previous[0]:
-                        raw_state[key] = (event_order, message)
+                    remember_state(key, int(raw.tick), int(raw.order),
+                                   int(raw.event_id), message)
                 except (AttributeError, TypeError, ValueError, KeyError):
                     continue
-            for _key, (_event_order, message) in sorted(
-                    raw_state.items(), key=lambda item: item[1][0]):
+
+            for _order_key, message in sorted(
+                    state_events.values(), key=lambda item: item[0]):
                 self._send_message(message)
 
             # 定位到一个持续音符内部时，立即补发 note_on。
