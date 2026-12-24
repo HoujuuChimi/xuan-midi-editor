@@ -520,7 +520,14 @@ class MidiPlayer(QObject):
                 event_channel = default_channel if controller_event.channel is None else self._safe_midi_int(controller_event.channel, 0, 15)
                 message = self._controller_message(controller_event.kind, controller_event.value, event_channel)
                 if message is not None:
-                    events.append((tick, 3, sequence, message))
+                    source_order = getattr(controller_event, "source_order", None)
+                    if source_order is not None:
+                        event_priority = 2
+                        event_order = int(source_order) * 100000 + int(controller_event.event_id)
+                    else:
+                        event_priority = 3
+                        event_order = sequence
+                    events.append((tick, event_priority, event_order, message))
                     sequence += 1
 
             for note in track.notes:
@@ -529,10 +536,24 @@ class MidiPlayer(QObject):
                 end_tick = max(start_tick + 1, self._safe_midi_int(note.end, 0, 0x7FFFFFFF, start_tick + 1))
                 pitch = self._safe_midi_int(note.pitch, 0, 127, 60)
                 velocity = self._safe_midi_int(note.velocity, 1, 127, 100)
-                events.append((end_tick, 4, sequence, self._playback_message(
+                source_off_order = getattr(note, "source_off_order", None)
+                if source_off_order is not None:
+                    off_priority = 2
+                    off_order = int(source_off_order) * 100000 + int(note.note_id)
+                else:
+                    off_priority = 4
+                    off_order = sequence
+                events.append((end_tick, off_priority, off_order, self._playback_message(
                     "note_off", channel=ch, note=pitch, velocity=0)))
                 sequence += 1
-                events.append((start_tick, 5, sequence, self._playback_message(
+                source_on_order = getattr(note, "source_on_order", None)
+                if source_on_order is not None:
+                    on_priority = 2
+                    on_order = int(source_on_order) * 100000 + int(note.note_id)
+                else:
+                    on_priority = 5
+                    on_order = sequence
+                events.append((start_tick, on_priority, on_order, self._playback_message(
                     "note_on", channel=ch, note=pitch, velocity=velocity)))
                 sequence += 1
         events.sort(key=lambda event: (event[0], event[1], event[2]))
