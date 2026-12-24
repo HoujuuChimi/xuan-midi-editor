@@ -715,7 +715,7 @@ class MidiPlayer(QObject):
             # 定位到一个持续音符内部时，立即补发 note_on。
             for note in track.notes:
                 if note.start <= self.current_tick < note.end:
-                    note_channel = channel if getattr(note, "channel", None) is None else self._safe_midi_int(note.channel, 0, 15)
+                    note_channel = default_channel if getattr(note, "channel", None) is None else self._safe_midi_int(note.channel, 0, 15)
                     self._send_message(self._playback_message(
                         "note_on", channel=note_channel,
                         note=self._safe_midi_int(note.pitch, 0, 127, 60),
