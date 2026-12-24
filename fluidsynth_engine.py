@@ -60,6 +60,9 @@ class FluidSynthEngine:
 
         self.soundfont_id = -1
         self.soundfont_path = ""
+        # MIDI Bank Select 是通道状态；只有收到 CC0 / CC32 后才覆盖 GM 默认银行。
+        self._bank_msb: list[int | None] = [None] * 16
+        self._bank_lsb: list[int | None] = [None] * 16
         self.closed = False
         self.effects = {}
         try:
@@ -112,7 +115,15 @@ class FluidSynthEngine:
         if self.soundfont_id < 0:
             raise RuntimeError("尚未加载 SoundFont")
         channel = int(channel) % 16
-        selected_bank = (128 if channel == 9 else 0) if bank is None else max(0, int(bank))
+        if bank is None:
+            msb = self._bank_msb[channel]
+            lsb = self._bank_lsb[channel]
+            if msb is None and lsb is None:
+                selected_bank = 128 if channel == 9 else 0
+            else:
+                selected_bank = ((0 if msb is None else int(msb)) << 7) | (0 if lsb is None else int(lsb))
+        else:
+            selected_bank = max(0, int(bank))
         result = self.synth.program_select(
             channel, self.soundfont_id, selected_bank,
             max(0, min(127, int(program)))
@@ -126,7 +137,13 @@ class FluidSynthEngine:
         if kind == "program_change":
             self.select_program(channel, message.program)
         elif kind == "control_change":
-            self.synth.cc(channel, message.control, message.value)
+            control = int(message.control)
+            value = max(0, min(127, int(message.value)))
+            self.synth.cc(channel, control, value)
+            if control == 0:
+                self._bank_msb[channel] = value
+            elif control == 32:
+                self._bank_lsb[channel] = value
         elif kind == "note_on":
             if message.velocity <= 0:
                 self.synth.noteoff(channel, message.note)
@@ -148,8 +165,11 @@ class FluidSynthEngine:
             try:
                 self.synth.cc(channel, 120, 0)
                 self.synth.cc(channel, 123, 0)
+                self.synth.cc(channel, 64, 0)
             except Exception:
                 pass
+        self._bank_msb = [None] * 16
+        self._bank_lsb = [None] * 16
 
 
     def set_effects(self, effects: dict | None = None):
