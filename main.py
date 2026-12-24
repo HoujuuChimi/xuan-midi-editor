@@ -7,7 +7,9 @@ from main_window import MainWindow
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Xuan MIDI Editor")
-    app.setApplicationDisplayName("Xuan MIDI Editor（弦）")
+    # Qt's Windows platform plugin appends applicationDisplayName to window titles.
+    # Keep it empty because MainWindow already provides the complete branded title.
+    app.setApplicationDisplayName("")
     app.setOrganizationName("Xuan MIDI Editor")
     window = MainWindow()
     window.show()
