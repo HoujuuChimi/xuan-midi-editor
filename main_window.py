@@ -5,7 +5,7 @@ from pathlib import Path
 from collections import defaultdict, deque
 import time
 from PyQt6.QtCore import Qt, QSignalBlocker, QTimer
-from PyQt6.QtGui import QAction, QKeySequence, QUndoStack
+from PyQt6.QtGui import QAction, QKeySequence, QUndoStack, QPalette
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
                              QFileDialog, QMessageBox, QToolBar, QSpinBox, QComboBox,
                              QSlider, QLabel, QStatusBar, QToolButton, QCheckBox)
@@ -126,14 +126,22 @@ class MainWindow(QMainWindow):
             return
         horizontal_zoom = max(25, min(375, int(self.settings.get("piano_roll", "horizontal_zoom", 100))))
         vertical_zoom = max(60, min(214, int(self.settings.get("piano_roll", "vertical_zoom", 100))))
-        self.piano_roll.scene.set_zoom(96.0 * horizontal_zoom / 100.0)
-        self.piano_roll.scene.set_vertical_zoom(14.0 * vertical_zoom / 100.0)
-        self.piano_roll.keyboard.set_row_height(self.piano_roll.scene.row_height)
-        self.piano_roll.keyboard.set_show_note_names(bool(self.settings.get("piano_roll", "show_note_names", True)))
         low = max(0, min(127, int(self.settings.get("piano_roll", "default_low_note", 36))))
         high = max(0, min(127, int(self.settings.get("piano_roll", "default_high_note", 96))))
         if low > high:
             low, high = high, low
+
+        self.piano_roll.scene.set_zoom(96.0 * horizontal_zoom / 100.0)
+        # 首次打开空白工程时尽量让默认音域完整落入视口；
+        # 用户设定的垂直缩放作为最大行高，不会为了填满音域而意外放大。
+        base_row_height = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
+        viewport_height = max(1, self.piano_roll.view.viewport().height())
+        range_rows = max(1, high - low + 1)
+        fit_row_height = max(8, min(30, viewport_height // range_rows))
+        row_height = min(base_row_height, fit_row_height)
+        self.piano_roll.scene.set_vertical_zoom(row_height)
+        self.piano_roll.keyboard.set_row_height(self.piano_roll.scene.row_height)
+        self.piano_roll.keyboard.set_show_note_names(bool(self.settings.get("piano_roll", "show_note_names", True)))
         top_row = 127 - high
         self.piano_roll.view.horizontalScrollBar().setValue(0)
         self.piano_roll.view.verticalScrollBar().setValue(top_row * self.piano_roll.scene.row_height)
@@ -1408,6 +1416,7 @@ class MainWindow(QMainWindow):
         project.tempo_bpm = int(self.settings.get("playback", "default_bpm", 120))
         project.set_tempo_at_tick(0, project.tempo_bpm)
         self._replace_project(project)
+        QTimer.singleShot(0, self._reset_initial_piano_roll_view)
 
     def open_project(self):
         filename, _ = QFileDialog.getOpenFileName(self, "打开 MIDI", "", "MIDI 文件 (*.mid *.midi)")
