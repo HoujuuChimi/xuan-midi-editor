@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
         self._view_capture_timer.setSingleShot(True)
         self._view_capture_timer.setInterval(500)
         self._view_capture_timer.timeout.connect(self._capture_project_view)
-        self.setWindowTitle("Xuan MIDI Editor（弦）")
+        self.setWindowTitle("Xuan MIDI Editor")
         self.resize(1320, 820)
 
         self._create_actions()
@@ -907,7 +907,7 @@ class MainWindow(QMainWindow):
     def _update_title(self):
         path = Path(self.project.file_path).name if self.project.file_path else "未命名"
         dirty = " *" if self.is_dirty() else ""
-        self.setWindowTitle(f"Xuan MIDI Editor（弦） — {path}{dirty}")
+        self.setWindowTitle(f"Xuan MIDI Editor — {path}{dirty}")
 
     def _replace_project(self, project: MidiProject):
         if self._recording:
@@ -1436,7 +1436,7 @@ class MainWindow(QMainWindow):
         return False
 
     def show_about(self):
-        QMessageBox.about(self, "关于", "Xuan MIDI Editor（弦） V0.8.0\n基于 PyQt6、mido、python-rtmidi、pygame 和可选 FluidSynth。\n\n钢琴卷帘支持音符编辑；下方控制器轨道支持 Velocity、CC1、CC7、CC10、CC11、Pitch Bend 和 Sustain Pedal。\n新增 RtMidi 输入/输出设备选择、外部键盘监听与录音、录音量化、预备拍和 0.5×–2.0× 播放倍率。\nCtrl + 鼠标滚轮缩放时间轴；Ctrl + Shift + 鼠标滚轮缩放音高行高。")
+        QMessageBox.about(self, "关于", "Xuan MIDI Editor V0.8.0\n基于 PyQt6、mido、python-rtmidi、pygame 和可选 FluidSynth。\n\n钢琴卷帘支持音符编辑；下方控制器轨道支持 Velocity、CC1、CC7、CC10、CC11、Pitch Bend 和 Sustain Pedal。\n新增 RtMidi 输入/输出设备选择、外部键盘监听与录音、录音量化、预备拍和 0.5×–2.0× 播放倍率。\nCtrl + 鼠标滚轮缩放时间轴；Ctrl + Shift + 鼠标滚轮缩放音高行高。")
 
     def closeEvent(self, event):
         if self._recording:
