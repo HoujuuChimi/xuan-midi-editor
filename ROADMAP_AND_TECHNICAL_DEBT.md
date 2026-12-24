@@ -4,11 +4,11 @@
 >
 > **项目名称：** Xuan MIDI Editor（README 品牌说明可保留“弦”）  
 > **当前代码版本：** V0.8.1（开发候选版；近期启动与纵向缩放相关崩溃修复已进入 `main`，等待 Windows 实机回归）  
-> **文档版本：** 1.2  
+> **文档版本：** 1.3  
 > **记录日期：** 2026-12-24  
 > **记录分支：** `main`  
-> **本轮功能代码基线：** `c9bf8027293d6dde48b60a1eff36a77aa1c4af67`（2026-12-24）  
-> **最新 CI：** [Python checks #41](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51578410276) — success；Python 3.11、Ruff F821、compileall、24/24 unittest（含 8 项 Qt offscreen GUI 用例）全部通过。
+> **本轮功能代码基线：** `25cfecbd0a1b4303de74edcb6c5a8b39334626df`（2026-12-24）  
+> **最新 CI：** [Python checks #44](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51578669290) — success；Python 3.11、Ruff F821、compileall、25/25 unittest（含 9 项 Qt offscreen GUI 用例）全部通过。
 
 ---
 
@@ -42,7 +42,7 @@
 |---|---|---|
 | 标准 MIDI 新建、打开、保存 | ✅ | 使用 mido；保存为 MIDI Type 1；PPQ 时间基准；Type 2 / SMPTE 会明确拒绝 |
 | MIDI 事件兼容性 | 🟡 | 保留多通道音符、Program/Bank、任意 CC、Aftertouch、SysEx、常见 Meta、release velocity 和来源事件顺序；暂不提供所有原始事件的专属编辑 UI |
-| 多轨钢琴卷帘 | ✅ | 多轨、音符创建/移动/缩放/删除；增加顶层非交互式十字定位线，悬停跟随鼠标、选中音符后锚定音符起点/音高，可选鼠标离开隐藏；视图滚动时保持定位线位于静止鼠标下方 |
+| 多轨钢琴卷帘 | ✅ | 多轨、音符创建/移动/缩放/删除；增加顶层非交互式十字定位线，悬停跟随鼠标、选中音符后锚定音符起点/音高，可选鼠标离开隐藏；视图滚动及重绘时保持定位线锚点稳定 |
 | 音符批量操作 | ✅ | 复制、剪切、粘贴、全选、快速复制、框选删除 |
 | 力度编辑 | ✅ | 单音符、批量力度和 Velocity 控制轨道 |
 | 撤销 / 重做 | ✅ | 基于 QUndoStack，主要音符、轨道、Tempo 和控制器操作已接入 |
@@ -66,7 +66,7 @@
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
 - V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
-- V0.8.1 原有 16 项纯逻辑回归继续通过；新增 Qt offscreen GUI 测试后，Python 3.11 CI #41 已通过 Ruff F821、compileall 和 24 项 unittest（其中 8 项 Qt GUI 用例）。用例包括 Mock MIDI/音频端口下创建 MainWindow、音符标签生成、播放状态下纵向缩放，以及十字线鼠标跟随、选中音符锚定、多选焦点切换、离开/返回显隐、不拦截图元命中和滚动时静止鼠标位置保持。Ubuntu offscreen 测试不能代表 Windows 桌面渲染、DPI/显卡驱动、FluidSynth 真实音频或真实 MIDI 设备验证。
+- V0.8.1 原有 16 项纯逻辑回归继续通过；新增 Qt offscreen GUI 测试后，Python 3.11 CI #44 已通过 Ruff F821、compileall 和 25 项 unittest（其中 9 项 Qt GUI 用例）。用例包括 Mock MIDI/音频端口下创建 MainWindow、音符标签生成、播放状态下纵向缩放，以及十字线鼠标跟随、选中音符锚定、多选焦点切换、离开/返回显隐、不拦截图元命中、滚动时静止鼠标位置保持、重绘后多选焦点保留。Ubuntu offscreen 测试不能代表 Windows 桌面渲染、DPI/显卡驱动、FluidSynth 真实音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
@@ -433,8 +433,8 @@ V0.8.1 已明确默认通道的生效边界：
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
 - `tests/test_recording_transport_math.py`：录音量化、播放倍率时间换算。
 - `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
-- `tests/test_piano_roll_gui.py`：Qt offscreen 测试覆盖鼠标定位跟随、选中音符锚点、多选点击切换焦点、离开/返回显隐、绘制不增加 GraphicsItem 且不拦截 `itemAt()`、滚动时静止鼠标位置保持、音符标签重绘、默认纵向缩放、MainWindow 初始化与播放期间缩放。
-- `.github/workflows/ci.yml`：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu `libegl1` / `libgl1`，设置 `QT_QPA_PLATFORM=offscreen` 与 `SDL_AUDIODRIVER=dummy`。CI #41 的 24 项测试全部通过。
+- `tests/test_piano_roll_gui.py`：Qt offscreen 测试覆盖鼠标定位跟随、选中音符锚点、多选点击切换焦点、离开/返回显隐、绘制不增加 GraphicsItem 且不拦截 `itemAt()`、滚动时静止鼠标位置保持、重绘后多选焦点保留、音符标签重绘、默认纵向缩放、MainWindow 初始化与播放期间缩放。
+- `.github/workflows/ci.yml`：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu `libegl1` / `libgl1`，设置 `QT_QPA_PLATFORM=offscreen` 与 `SDL_AUDIODRIVER=dummy`。CI #44 的 25 项测试全部通过。
 
 这些测试不代表完整功能覆盖。后续每个新增功能都应提供对应的单元测试或集成测试。
 
@@ -469,7 +469,7 @@ V0.8.1 已明确默认通道的生效边界：
 
 | 版本 | 目标 | 核心内容 |
 |---|---|---|
-| **V0.8.1** | MIDI 兼容性与设置修复 | MIDI 数据兼容性与偏好设置实现；修复启动期初始化、音符标签导入及默认纵向缩放；新增 Vocaloid 风格非交互式十字定位线、鼠标离开隐藏选项、视图滚动跟随和 Qt offscreen GUI 回归；CI #41 通过（24/24）；等待 Windows GUI / MIDI / FluidSynth 实机回归 |
+| **V0.8.1** | MIDI 兼容性与设置修复 | MIDI 数据兼容性与偏好设置实现；修复启动期初始化、音符标签导入及默认纵向缩放；新增 Vocaloid 风格非交互式十字定位线、鼠标离开隐藏选项、视图滚动跟随和重绘焦点保留；Qt offscreen GUI 回归通过，CI #44 通过（25/25）；等待 Windows GUI / MIDI / FluidSynth 实机回归 |
 | **V0.9.0** | 完整录音系统 | CC / Pitch Bend / Sustain 录音、延迟补偿、多轨录音、Punch In/Out、循环录音、Take |
 | **V0.10.0** | 高级控制器编辑 | 自由曲线绘制、插值、批量选择、复制粘贴、任意 CC、Aftertouch |
 | **V0.11.0** | 原生工程与工作流 | `.xuan` 格式、轨道状态、Marker、Key Signature、Lyrics |
