@@ -53,12 +53,13 @@ GM_PROGRAMS_ZH = [
 
 @dataclass
 class MidiNote:
-    """单个音符，时间单位均为 MIDI tick。"""
+    """单个音符；channel=None 表示使用所属编辑轨道的默认 MIDI 通道。"""
     note_id: int
     start: int
     duration: int
     pitch: int
     velocity: int = 100
+    channel: int | None = None
 
     @property
     def end(self) -> int:
@@ -67,16 +68,27 @@ class MidiNote:
 
 @dataclass
 class ControllerEvent:
-    """轨道级控制器事件；tick 为绝对 MIDI tick，value 使用统一的非负范围。"""
+    """MIDI 控制器事件；channel=None 表示使用所属编辑轨道的默认通道。"""
     event_id: int
     tick: int
     kind: str
     value: int
+    channel: int | None = None
+
+
+@dataclass
+class RawMidiEvent:
+    """保留当前编辑器尚未提供专用编辑界面的 MIDI 消息。"""
+    event_id: int
+    tick: int
+    order: int
+    is_meta: bool
+    message: dict
 
 
 @dataclass
 class TrackData:
-    """一个 MIDI 轨道及其编辑属性。"""
+    """一个编辑器轨道。MIDI 事件可通过各自 channel 保留混合通道来源。"""
     name: str = "Track 1"
     program: int = 0
     channel: int = 0  # 内部使用 0-15，界面显示 1-16
@@ -84,55 +96,69 @@ class TrackData:
     pan: int = 64
     mute: bool = False
     solo: bool = False
-    color: str = "#d66b75"  # 编辑器轨道标识色；通过自定义 MIDI 文本元数据保存
+    color: str = "#d66b75"
     notes: list[MidiNote] = field(default_factory=list)
     controller_events: list[ControllerEvent] = field(default_factory=list)
+    raw_events: list[RawMidiEvent] = field(default_factory=list)
 
 
 class MidiProject:
     """MIDI 工程对象，负责读写 .mid/.midi 文件。"""
 
-    def __init__(self) -> None:
+    def __init__(self, default_channel: int = 0) -> None:
         self.ticks_per_beat = 480
         self.tempo_bpm = 120
-        # (absolute_tick, microseconds_per_beat); always contains a tick-0 entry.
         self.tempo_changes: list[tuple[int, int]] = [(0, 500000)]
         self.numerator = 4
         self.denominator = 4
+        self.time_signature_changes: list[tuple[int, int, int]] = [(0, 4, 4)]
+        self.default_channel = max(0, min(15, int(default_channel)))
         self.tracks: list[TrackData] = []
         self.next_note_id = 1
         self.next_controller_event_id = 1
+        self.next_raw_event_id = 1
         self.file_path: Optional[str] = None
         self.add_track("Track 1")
 
     @staticmethod
     def melodic_channel_sequence() -> list[int]:
-        """可用于旋律轨道的通道顺序；跳过 MIDI 通道 10（内部编号 9）。"""
+        """默认自动分配顺序跳过 MIDI 通道 10（内部编号 9）。"""
         return [c for c in range(16) if c != 9]
 
-    def next_track_channel(self) -> int:
-        """按 1→9、11→16 的顺序递增；用完后循环复用，允许多个轨道共享通道。"""
+    def _channel_sequence(self) -> list[int]:
         sequence = self.melodic_channel_sequence()
-        melodic_count = sum(1 for track in self.tracks if int(track.channel) != 9)
-        return sequence[melodic_count % len(sequence)]
+        if self.default_channel == 9:
+            return [9] + sequence
+        if self.default_channel in sequence:
+            index = sequence.index(self.default_channel)
+            return sequence[index:] + sequence[:index]
+        return sequence
+
+    def next_track_channel(self) -> int:
+        """从用户设置的默认通道开始分配；用尽后按顺序复用。"""
+        sequence = self._channel_sequence()
+        return sequence[len(self.tracks) % len(sequence)]
 
     def add_track(self, name: Optional[str] = None) -> int:
-        """创建轨道，按既定通道顺序递增；超过 15 个旋律通道后允许共享。"""
         channel = self.next_track_channel()
         palette = ["#d66b75", "#d49a55", "#b6a34d", "#72a66b", "#4fa99b",
                    "#4f9dbb", "#668bd0", "#8b79c7", "#b176bd", "#bd7892",
                    "#9a8a72", "#7e9b9a", "#a58bca", "#c18465", "#7193b5"]
         color = palette[len(self.tracks) % len(palette)]
-        self.tracks.append(TrackData(name=name or f"Track {len(self.tracks) + 1}", channel=channel, color=color))
+        self.tracks.append(TrackData(name=name or f"Track {len(self.tracks) + 1}",
+                                     channel=channel, color=color))
         return len(self.tracks) - 1
 
-    def create_note(self, start: int, duration: int, pitch: int, velocity: int = 100) -> MidiNote:
+    def create_note(self, start: int, duration: int, pitch: int, velocity: int = 100,
+                    channel: int | None = None) -> MidiNote:
         note = MidiNote(self.next_note_id, max(0, int(start)), max(1, int(duration)),
-                        max(0, min(127, int(pitch))), max(1, min(127, int(velocity))))
+                        max(0, min(127, int(pitch))), max(1, min(127, int(velocity))),
+                        None if channel is None else max(0, min(15, int(channel))))
         self.next_note_id += 1
         return note
 
-    def create_controller_event(self, tick: int, kind: str, value: int) -> ControllerEvent:
+    def create_controller_event(self, tick: int, kind: str, value: int,
+                                channel: int | None = None) -> ControllerEvent:
         limits = {
             "cc1": (0, 127), "cc7": (0, 127), "cc10": (0, 127),
             "cc11": (0, 127), "sustain": (0, 127), "pitch_bend": (0, 16383),
@@ -140,8 +166,10 @@ class MidiProject:
         if kind not in limits:
             raise ValueError(f"不支持的控制器类型：{kind}")
         low, high = limits[kind]
-        event = ControllerEvent(self.next_controller_event_id, max(0, int(tick)),
-                                kind, max(low, min(high, int(value))))
+        event = ControllerEvent(
+            self.next_controller_event_id, max(0, int(tick)), kind,
+            max(low, min(high, int(value))),
+            None if channel is None else max(0, min(15, int(channel))))
         self.next_controller_event_id += 1
         return event
 
@@ -150,53 +178,117 @@ class MidiProject:
             return None
         return next((n for n in self.tracks[track_index].notes if n.note_id == note_id), None)
 
-    def length_ticks(self) -> int:
-        """返回工程总长度。这里不调用 MidiNote.end 属性，避免异常/损坏对象
-        在播放头高频 seek 时通过属性访问触发递归或异常。
-        """
-        end_tick = 0
-        tracks = self.tracks if isinstance(self.tracks, (list, tuple)) else ()
-        for track in tracks:
-            notes = getattr(track, "notes", ())
-            if not isinstance(notes, (list, tuple)):
-                continue
-            for note in notes:
-                # 仅接受普通整数时间值；跳过损坏的临时对象，避免 seek 崩溃。
-                try:
-                    start = note.start
-                    duration = note.duration
-                    if type(start) not in (int,):
-                        start = int(start)
-                    if type(duration) not in (int,):
-                        duration = int(duration)
-                    if start < 0:
-                        start = 0
-                    if duration < 1:
-                        duration = 1
-                    candidate = start + duration
-                    if candidate > end_tick:
-                        end_tick = candidate
-                except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
-                    continue
-            for event in getattr(track, "controller_events", ()):
-                try:
-                    event_tick = max(0, int(event.tick))
-                    if event_tick > end_tick:
-                        end_tick = event_tick
-                except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
-                    continue
+    def time_signature_at_tick(self, tick: int) -> tuple[int, int]:
+        numerator, denominator = 4, 4
+        for change_tick, num, den in sorted(self.time_signature_changes):
+            if change_tick > int(tick):
+                break
+            numerator, denominator = max(1, int(num)), max(1, int(den))
+        return numerator, denominator
 
-        try:
-            tpb = max(1, int(self.ticks_per_beat))
-            numerator = max(1, int(self.numerator))
-            denominator = max(1, int(self.denominator))
-            bar = max(1, int(tpb * numerator * (4 / denominator)))
-        except (TypeError, ValueError, OverflowError, ZeroDivisionError):
-            bar = 1920
-        return max(bar, end_tick + bar)
+    def beat_ticks_at_tick(self, tick: int) -> int:
+        _numerator, denominator = self.time_signature_at_tick(tick)
+        return max(1, int(round(max(1, int(self.ticks_per_beat)) * 4.0 / denominator)))
+
+    def bar_ticks_at_tick(self, tick: int) -> int:
+        numerator, denominator = self.time_signature_at_tick(tick)
+        beat_ticks = max(1, int(round(max(1, int(self.ticks_per_beat)) * 4.0 / denominator)))
+        return max(1, beat_ticks * numerator)
+
+    def bar_beat_position(self, tick: int) -> tuple[int, float]:
+        """返回 1-based 小节和拍位置；拍号变化点视为新小节起点。"""
+        target = max(0, int(tick))
+        changes = sorted({int(t): (max(1, int(n)), max(1, int(d)))
+                          for t, n, d in self.time_signature_changes}.items())
+        if not changes or changes[0][0] != 0:
+            changes.insert(0, (0, (4, 4)))
+        bar_number = 1
+        for index, (start, signature) in enumerate(changes):
+            end = changes[index + 1][0] if index + 1 < len(changes) else None
+            numerator, denominator = signature
+            beat_ticks = max(1, int(round(self.ticks_per_beat * 4.0 / denominator)))
+            bar_ticks = max(1, beat_ticks * numerator)
+            if end is None or target < end:
+                offset = max(0, target - start)
+                completed_bars, within_bar = divmod(offset, bar_ticks)
+                beat = within_bar / beat_ticks + 1.0
+                return bar_number + completed_bars, beat
+            segment_length = max(0, end - start)
+            bar_number += max(1, (segment_length + bar_ticks - 1) // bar_ticks)
+        return bar_number, 1.0
+
+    def iter_meter_ticks(self, start_tick: int, end_tick: int):
+        """迭代可见区间内的拍线/小节线：(tick, is_bar, bar_number, beat_number)。"""
+        left, right = max(0, int(start_tick)), max(0, int(end_tick))
+        if right < left:
+            return
+        changes = sorted({int(t): (max(1, int(n)), max(1, int(d)))
+                          for t, n, d in self.time_signature_changes}.items())
+        if not changes or changes[0][0] != 0:
+            changes.insert(0, (0, (4, 4)))
+        bar_number = 1
+        for index, (segment_start, signature) in enumerate(changes):
+            segment_end = changes[index + 1][0] if index + 1 < len(changes) else right + 1
+            numerator, denominator = signature
+            beat_ticks = max(1, int(round(self.ticks_per_beat * 4.0 / denominator)))
+            bar_ticks = max(1, beat_ticks * numerator)
+            if segment_end <= left:
+                length = max(0, segment_end - segment_start)
+                bar_number += max(1, (length + bar_ticks - 1) // bar_ticks)
+                continue
+            if segment_start > right:
+                break
+            visible_start = max(left, segment_start)
+            beat_index = max(0, (visible_start - segment_start) // beat_ticks)
+            tick = segment_start + beat_index * beat_ticks
+            while tick < segment_end and tick <= right:
+                if tick >= left:
+                    is_bar = (tick - segment_start) % bar_ticks == 0
+                    current_bar = bar_number + (tick - segment_start) // bar_ticks
+                    beat_number = ((tick - segment_start) % bar_ticks) // beat_ticks + 1
+                    yield tick, is_bar, current_bar, beat_number
+                tick += beat_ticks
+            if segment_end <= right:
+                length = max(0, segment_end - segment_start)
+                bar_number += max(1, (length + bar_ticks - 1) // bar_ticks)
+
+    @staticmethod
+    def raw_event_message(event: RawMidiEvent):
+        data = copy.deepcopy(event.message)
+        message_type = data.pop("type")
+        data.pop("time", None)
+        if event.is_meta:
+            return mido.MetaMessage(message_type, **data)
+        return mido.Message(message_type, **data)
+
+    def _append_raw_event(self, target: list[RawMidiEvent], tick: int, order: int,
+                          message, is_meta: bool):
+        data = message.dict()
+        data.pop("time", None)
+        target.append(RawMidiEvent(self.next_raw_event_id, max(0, int(tick)),
+                                   int(order), bool(is_meta), data))
+        self.next_raw_event_id += 1
+
+    def length_ticks(self) -> int:
+        end_tick = 0
+        for track in self.tracks if isinstance(self.tracks, (list, tuple)) else ():
+            for note in getattr(track, "notes", ()):
+                try:
+                    start = max(0, int(note.start))
+                    duration = max(1, int(note.duration))
+                    end_tick = max(end_tick, start + duration)
+                except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
+                    continue
+            for event_group in (getattr(track, "controller_events", ()),
+                                getattr(track, "raw_events", ())):
+                for event in event_group:
+                    try:
+                        end_tick = max(end_tick, max(0, int(event.tick)))
+                    except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
+                        continue
+        return max(self.bar_ticks_at_tick(end_tick), end_tick + self.bar_ticks_at_tick(end_tick))
 
     def set_tempo_at_tick(self, tick: int, bpm: float) -> None:
-        """设置指定 Tick 的速度；同一 Tick 只保留一个速度标记。"""
         tick = max(0, int(tick))
         tempo = max(1, int(round(60_000_000 / max(1.0, float(bpm)))))
         changes = {int(t): int(us) for t, us in self.tempo_changes}
@@ -207,14 +299,13 @@ class MidiProject:
 
     def tempo_at_tick(self, tick: int) -> int:
         tempo = 500000
-        for change_tick, change_tempo in self.tempo_changes:
+        for change_tick, change_tempo in sorted(self.tempo_changes):
             if change_tick > tick:
                 break
             tempo = change_tempo
         return tempo
 
     def tick_to_seconds(self, tick: int | float) -> float:
-        """按完整 Tempo Map 将绝对 Tick 转换为秒。"""
         target = max(0.0, float(tick))
         previous_tick = 0
         tempo = 500000
@@ -232,7 +323,6 @@ class MidiProject:
         return seconds
 
     def seconds_to_tick(self, seconds: float) -> int:
-        """按完整 Tempo Map 将秒转换为绝对 Tick。"""
         remaining = max(0.0, float(seconds))
         previous_tick = 0
         tempo = 500000
@@ -249,24 +339,22 @@ class MidiProject:
         return max(0, int(round(previous_tick + remaining * 1_000_000 * self.ticks_per_beat / tempo)))
 
     def load(self, filename: str) -> None:
-        """读取 MIDI 文件，并将每个 MIDI track 转换为可编辑轨道。"""
+        """读取标准 MIDI；保留当前编辑器尚不能专门编辑的原始消息。"""
         mid = mido.MidiFile(filename)
-        self.ticks_per_beat = mid.ticks_per_beat or 480
+        self.ticks_per_beat = max(1, int(mid.ticks_per_beat or 480))
         self.tempo_bpm = 120
-        self.tempo_changes = [(0, 500000)]
-        self.numerator, self.denominator = 4, 4
-        # MIDI 各轨道的 delta time 都是轨道局部时间；先分别累计为绝对 Tick，
-        # 再合并速度标记，不能只扫描某一轨或直接比较 delta time。
         tempo_events = []
+        signature_events = []
         for track_index, source_track in enumerate(mid.tracks):
             absolute_tick = 0
             for event_index, msg in enumerate(source_track):
-                absolute_tick += msg.time
+                absolute_tick += int(msg.time)
                 if msg.is_meta and msg.type == "set_tempo":
                     tempo_events.append((absolute_tick, track_index, event_index, int(msg.tempo)))
                 elif msg.is_meta and msg.type == "time_signature":
-                    self.numerator, self.denominator = msg.numerator, msg.denominator
-        # 同一 Tick 若有多个速度标记，按 MIDI 轨道顺序及事件顺序取最后一个。
+                    signature_events.append((absolute_tick, track_index, event_index,
+                                              int(msg.numerator), int(msg.denominator)))
+
         merged_tempos = {}
         for tick, _track_index, _event_index, tempo in sorted(tempo_events):
             merged_tempos[tick] = max(1, tempo)
@@ -275,19 +363,33 @@ class MidiProject:
         self.tempo_changes = sorted(merged_tempos.items())
         self.tempo_bpm = max(1, round(60_000_000 / self.tempo_changes[0][1]))
 
+        merged_signatures = {}
+        for tick, _track_index, _event_index, numerator, denominator in sorted(signature_events):
+            merged_signatures[tick] = (max(1, numerator), max(1, denominator))
+        if 0 not in merged_signatures:
+            merged_signatures[0] = (4, 4)
+        self.time_signature_changes = [(tick, values[0], values[1])
+                                        for tick, values in sorted(merged_signatures.items())]
+        self.numerator, self.denominator = self.time_signature_changes[0][1:]
+
         parsed_tracks: list[TrackData] = []
-        max_id = 0
+        max_note_id = 0
         max_controller_id = 0
-        for idx, source_track in enumerate(mid.tracks):
-            name = f"Track {idx + 1}"
-            program, channel, volume, pan = 0, min(idx, 15), 100, 64
+        for track_index, source_track in enumerate(mid.tracks):
+            name = f"Track {track_index + 1}"
+            program = 0
+            channel = min(track_index, 15)
+            first_channel_seen = False
+            volume, pan = 100, 64
             color = ""
             absolute_tick = 0
             active: dict[tuple[int, int], deque[tuple[int, int]]] = defaultdict(deque)
             notes: list[MidiNote] = []
             controller_events: list[ControllerEvent] = []
-            for msg in source_track:
-                absolute_tick += msg.time
+            raw_events: list[RawMidiEvent] = []
+
+            for event_order, msg in enumerate(source_track):
+                absolute_tick += int(msg.time)
                 if msg.is_meta:
                     if msg.type == "track_name":
                         name = msg.name or name
@@ -295,96 +397,186 @@ class MidiProject:
                         candidate = msg.text.split("=", 1)[1].strip()
                         if len(candidate) == 7 and candidate.startswith("#"):
                             color = candidate
+                    elif msg.type in ("set_tempo", "time_signature", "end_of_track"):
+                        continue
+                    else:
+                        self._append_raw_event(raw_events, absolute_tick, event_order, msg, True)
                     continue
-                if hasattr(msg, "channel"):
-                    channel = msg.channel
-                if msg.type == "program_change":
-                    program = msg.program
-                elif msg.type == "control_change":
-                    if msg.control == 7:
-                        volume = msg.value
-                    elif msg.control == 10:
-                        pan = msg.value
-                    controller_kind = {1: "cc1", 7: "cc7", 10: "cc10", 11: "cc11", 64: "sustain"}.get(msg.control)
-                    if controller_kind is not None:
-                        max_controller_id += 1
-                        value = (127 if msg.value >= 64 else 0) if controller_kind == "sustain" else msg.value
-                        controller_events.append(ControllerEvent(max_controller_id, absolute_tick,
-                                                                  controller_kind, int(value)))
-                elif msg.type == "pitchwheel":
-                    max_controller_id += 1
-                    controller_events.append(ControllerEvent(max_controller_id, absolute_tick,
-                                                              "pitch_bend", int(msg.pitch) + 8192))
-                elif msg.type == "note_on" and msg.velocity > 0:
-                    active[(msg.channel, msg.note)].append((absolute_tick, msg.velocity))
+
+                msg_channel = int(getattr(msg, "channel", channel))
+                if hasattr(msg, "channel") and not first_channel_seen:
+                    channel = msg_channel
+                    first_channel_seen = True
+
+                if msg.type == "note_on" and msg.velocity > 0:
+                    active[(msg_channel, int(msg.note))].append((absolute_tick, int(msg.velocity)))
                 elif msg.type in ("note_off", "note_on"):
-                    key = (msg.channel, msg.note)
+                    key = (msg_channel, int(msg.note))
                     if active[key]:
                         start_tick, velocity = active[key].popleft()
-                        duration = max(1, absolute_tick - start_tick)
-                        max_id += 1
-                        notes.append(MidiNote(max_id, start_tick, duration, msg.note, velocity))
+                        max_note_id += 1
+                        notes.append(MidiNote(max_note_id, start_tick,
+                                              max(1, absolute_tick - start_tick),
+                                              int(msg.note), velocity, msg_channel))
+                elif msg.type == "control_change":
+                    controller_kind = {1: "cc1", 7: "cc7", 10: "cc10",
+                                       11: "cc11", 64: "sustain"}.get(int(msg.control))
+                    if controller_kind is not None:
+                        max_controller_id += 1
+                        value = (127 if msg.value >= 64 else 0) if controller_kind == "sustain" else int(msg.value)
+                        controller_events.append(ControllerEvent(
+                            max_controller_id, absolute_tick, controller_kind, value, msg_channel))
+                        if absolute_tick == 0 and msg_channel == channel:
+                            if msg.control == 7:
+                                volume = int(msg.value)
+                            elif msg.control == 10:
+                                pan = int(msg.value)
+                    else:
+                        self._append_raw_event(raw_events, absolute_tick, event_order, msg, False)
+                elif msg.type == "pitchwheel":
+                    max_controller_id += 1
+                    controller_events.append(ControllerEvent(
+                        max_controller_id, absolute_tick, "pitch_bend",
+                        int(msg.pitch) + 8192, msg_channel))
+                else:
+                    # Program Change、Bank Select、其他 CC、Aftertouch、SysEx 等均无损保留。
+                    if msg.type == "program_change" and absolute_tick == 0 and msg_channel == channel:
+                        program = int(msg.program)
+                    self._append_raw_event(raw_events, absolute_tick, event_order, msg, False)
+
+            # 对没有 Note Off 的异常/截断 MIDI，按该来源轨道末尾补成最短有效音符，
+            # 避免导入后静默丢失对应 Note On。
+            for (pending_channel, pitch), pending_notes in active.items():
+                while pending_notes:
+                    start_tick, velocity = pending_notes.popleft()
+                    max_note_id += 1
+                    notes.append(MidiNote(max_note_id, start_tick,
+                                          max(1, absolute_tick - start_tick),
+                                          pitch, velocity, pending_channel))
+
             palette = ["#d66b75", "#d49a55", "#b6a34d", "#72a66b", "#4fa99b",
                        "#4f9dbb", "#668bd0", "#8b79c7", "#b176bd", "#bd7892",
                        "#9a8a72", "#7e9b9a", "#a58bca", "#c18465", "#7193b5"]
-            parsed_tracks.append(TrackData(name=name, program=program, channel=channel,
-                                           volume=volume, pan=pan, color=color or palette[idx % len(palette)],
-                                           notes=sorted(notes, key=lambda n: n.start),
-                                           controller_events=sorted(controller_events, key=lambda e: (e.tick, e.event_id))))
+            parsed_tracks.append(TrackData(
+                name=name, program=program, channel=channel, volume=volume, pan=pan,
+                color=color or palette[track_index % len(palette)],
+                notes=sorted(notes, key=lambda note: (note.start, note.pitch, note.note_id)),
+                controller_events=sorted(controller_events, key=lambda event: (event.tick, event.event_id)),
+                raw_events=sorted(raw_events, key=lambda event: (event.tick, event.order, event.event_id))))
 
         self.tracks = parsed_tracks or [TrackData()]
-        self.next_note_id = max_id + 1
+        self.next_note_id = max_note_id + 1
         self.next_controller_event_id = max_controller_id + 1
+        raw_ids = [event.event_id for track in self.tracks for event in track.raw_events]
+        self.next_raw_event_id = max(raw_ids, default=0) + 1
         self.file_path = str(Path(filename))
 
     def save(self, filename: str) -> None:
-        """写出标准 MIDI type 1 文件；音符事件按绝对 tick 排序后转为 delta time。"""
-        mid = mido.MidiFile(type=1, ticks_per_beat=self.ticks_per_beat)
+        """写出 MIDI Type 1；绝对 Tick 经确定性排序后转换为 delta time。"""
+        mid = mido.MidiFile(type=1, ticks_per_beat=max(1, int(self.ticks_per_beat)))
         tracks = self.tracks or [TrackData()]
-        tempo_changes = sorted({int(t): int(us) for t, us in self.tempo_changes}.items())
+        tempo_changes = sorted({max(0, int(t)): max(1, int(us))
+                                for t, us in self.tempo_changes}.items())
         if not tempo_changes or tempo_changes[0][0] != 0:
             tempo_changes.insert(0, (0, mido.bpm2tempo(max(1, self.tempo_bpm))))
+
+        signatures = sorted({max(0, int(t)): (max(1, int(n)), max(1, int(d)))
+                             for t, n, d in self.time_signature_changes}.items())
+        if not signatures or signatures[0][0] != 0:
+            signatures.insert(0, (0, (max(1, int(self.numerator)),
+                                      max(1, int(self.denominator)))))
+        elif len(signatures) == 1 and signatures[0][0] == 0:
+            # 兼容旧代码直接修改 numerator / denominator 的情况。
+            signatures[0] = (0, (max(1, int(self.numerator)),
+                                 max(1, int(self.denominator))))
+
         for index, data in enumerate(tracks):
             out = mido.MidiTrack()
             mid.tracks.append(out)
-            events: list[tuple[int, int, mido.Message | mido.MetaMessage]] = []
+            events = []
             if index == 0:
+                serial = 0
                 for tempo_tick, tempo_us in tempo_changes:
-                    events.append((tempo_tick, 0, mido.MetaMessage("set_tempo", tempo=tempo_us)))
-                events.append((0, 0, mido.MetaMessage("time_signature", numerator=self.numerator,
-                                                       denominator=self.denominator)))
-            events.append((0, 1, mido.MetaMessage("track_name", name=data.name)))
+                    events.append((tempo_tick, 0, serial,
+                                   mido.MetaMessage("set_tempo", tempo=tempo_us)))
+                    serial += 1
+                for sig_tick, (numerator, denominator) in signatures:
+                    events.append((sig_tick, 0, serial, mido.MetaMessage(
+                        "time_signature", numerator=numerator, denominator=denominator)))
+                    serial += 1
+
+            events.append((0, 1, 0, mido.MetaMessage("track_name", name=data.name)))
             track_color = str(getattr(data, "color", "#d66b75"))
             if len(track_color) == 7 and track_color.startswith("#"):
-                events.append((0, 1, mido.MetaMessage("text", text=f"PYQT_MIDI_TRACK_COLOR={track_color}")))
-            ch = max(0, min(15, data.channel))
-            events.append((0, 2, mido.Message("program_change", channel=ch, program=max(0, min(127, data.program)))))
-            events.append((0, 3, mido.Message("control_change", channel=ch, control=7, value=max(0, min(127, data.volume)))))
-            events.append((0, 4, mido.Message("control_change", channel=ch, control=10, value=max(0, min(127, data.pan)))))
-            for controller_event in getattr(data, "controller_events", ()):
+                events.append((0, 1, 1, mido.MetaMessage(
+                    "text", text=f"PYQT_MIDI_TRACK_COLOR={track_color}")))
+
+            default_channel = max(0, min(15, int(data.channel)))
+            raw_program_at_zero = any(
+                not event.is_meta and event.tick == 0 and event.message.get("type") == "program_change"
+                and int(event.message.get("channel", default_channel)) == default_channel
+                for event in data.raw_events)
+            if not raw_program_at_zero:
+                events.append((0, 2, 0, mido.Message(
+                    "program_change", channel=default_channel,
+                    program=max(0, min(127, int(data.program))))))
+
+            for control, kind, baseline in (
+                (7, "cc7", max(0, min(127, int(data.volume)))),
+                (10, "cc10", max(0, min(127, int(data.pan)))),
+            ):
+                has_tick_zero_event = any(
+                    event.tick == 0 and event.kind == kind
+                    and (event.channel is None or int(event.channel) == default_channel)
+                    for event in data.controller_events)
+                if not has_tick_zero_event:
+                    events.append((0, 3, control, mido.Message(
+                        "control_change", channel=default_channel,
+                        control=control, value=baseline)))
+
+            for raw_event in data.raw_events:
+                message = self.raw_event_message(raw_event)
+                # track_name / 本项目颜色 / 全局时序 Meta 已单独规范化写入。
+                if message.is_meta and message.type in ("track_name", "set_tempo", "time_signature", "end_of_track"):
+                    continue
+                if message.is_meta and message.type == "text" and message.text.startswith("PYQT_MIDI_TRACK_COLOR="):
+                    continue
+                events.append((max(0, int(raw_event.tick)), 4,
+                               int(raw_event.order) * 100000 + int(raw_event.event_id), message))
+
+            for controller_event in data.controller_events:
                 tick = max(0, int(controller_event.tick))
                 kind = str(controller_event.kind)
                 value = int(controller_event.value)
+                channel = default_channel if controller_event.channel is None else max(0, min(15, int(controller_event.channel)))
                 if kind == "pitch_bend":
-                    value = max(0, min(16383, value)) - 8192
-                    message = mido.Message("pitchwheel", channel=ch, pitch=value)
+                    message = mido.Message("pitchwheel", channel=channel,
+                                           pitch=max(-8192, min(8191, value - 8192)))
                 else:
                     control = {"cc1": 1, "cc7": 7, "cc10": 10, "cc11": 11, "sustain": 64}.get(kind)
                     if control is None:
                         continue
-                    value = max(0, min(127, value))
-                    message = mido.Message("control_change", channel=ch, control=control, value=value)
-                events.append((tick, 5, message))
+                    message = mido.Message("control_change", channel=channel,
+                                           control=control, value=max(0, min(127, value)))
+                events.append((tick, 5, int(controller_event.event_id), message))
+
             for note in data.notes:
-                pitch = max(0, min(127, note.pitch))
-                velocity = max(1, min(127, note.velocity))
-                events.append((max(0, note.start), 7, mido.Message("note_on", channel=ch, note=pitch, velocity=velocity)))
-                events.append((max(1, note.end), 6, mido.Message("note_off", channel=ch, note=pitch, velocity=0)))
-            events.sort(key=lambda item: (item[0], item[1]))
+                pitch = max(0, min(127, int(note.pitch)))
+                velocity = max(1, min(127, int(note.velocity)))
+                channel = default_channel if note.channel is None else max(0, min(15, int(note.channel)))
+                start = max(0, int(note.start))
+                end = max(start + 1, int(note.end))
+                events.append((end, 6, int(note.note_id) * 2,
+                               mido.Message("note_off", channel=channel, note=pitch, velocity=0)))
+                events.append((start, 7, int(note.note_id) * 2,
+                               mido.Message("note_on", channel=channel, note=pitch, velocity=velocity)))
+
+            events.sort(key=lambda item: (item[0], item[1], item[2]))
             previous_tick = 0
-            for tick, _priority, msg in events:
-                delta = max(0, tick - previous_tick)
-                out.append(msg.copy(time=delta))
+            for tick, _priority, _order, message in events:
+                tick = max(0, int(tick))
+                out.append(message.copy(time=max(0, tick - previous_tick)))
                 previous_tick = tick
+
         mid.save(filename)
         self.file_path = str(Path(filename))
