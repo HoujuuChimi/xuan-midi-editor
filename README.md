@@ -3,7 +3,7 @@
 **Xuan MIDI Editor（弦）** 是一款使用 Python + PyQt6 开发的桌面 MIDI 编辑器，采用钢琴卷帘作为主要编辑界面，支持多轨 MIDI 编辑、控制器自动化、Tempo Map、FluidSynth 软件音源，以及 MIDI 设备选择和外部键盘录音。
 
 > **当前版本：V0.8.1（开发候选版）**  
-> 本版本重点完善标准 MIDI 导入/导出兼容性、事件通道与顺序保留、变拍号时间轴，以及偏好设置的实际应用。GitHub Actions 会运行语法编译和自动化测试；真实 Windows GUI、音频设备及外部 MIDI 键盘仍需用户环境验证。
+> 本版本重点完善标准 MIDI 导入/导出兼容性、事件通道与顺序保留、变拍号时间轴、偏好设置，以及钢琴卷帘十字定位辅助线。GitHub Actions 包含 Qt offscreen GUI 冒烟测试；真实 Windows 桌面显示、音频设备及外部 MIDI 键盘仍需用户环境验证。
 
 界面目前以中文为主。
 
@@ -17,6 +17,8 @@
 - 支持框选删除、拖动复制、撤销与重做。
 - 可调整垂直缩放，并自动适应当前音符音域。
 - 左侧钢琴键盘支持按键试听和短暂按键高亮。
+- 增加 Vocaloid 风格十字定位线：未选中音符时跟随鼠标指示时间和音高；选中音符后固定到该音符的起点与音高位置。
+- 十字线绘制在钢琴卷帘最上层，不是可命中图元，不会拦截音符点击、拖动和缩放；可在偏好设置中选择鼠标离开时隐藏。
 - 支持轨道颜色、轨道排序、轨道乐器与 MIDI 通道设置，以及静音、独奏等轨道控制。
 
 ### Tempo Map 与控制器编辑
@@ -138,7 +140,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q .
 ```
 
-当前测试文件覆盖控制器 MIDI 往返、录音量化与播放倍率，以及 V0.8.1 新增的多通道、Program/Bank、任意 CC、Aftertouch、SysEx、歌词/标记、Note Off release velocity、同 Tick 事件顺序、Tempo/Time Signature Map 和不支持时间格式的显式拒绝。自动化测试不能代替完整 GUI、音频输出、MIDI 驱动和真实硬件测试。
+当前测试覆盖控制器 MIDI 往返、录音量化与播放倍率、多通道与原始 MIDI 事件兼容性，以及 Qt offscreen GUI 冒烟测试（主窗口初始化、音符标签图元、十字定位线跟随/选中/离开隐藏/命中测试、纵向缩放与播放状态）。GitHub Actions 在 Python 3.11 下运行 Ruff F821、compileall 和 unittest。自动化 GUI 测试不能代替 Windows 桌面实际显示效果、真实音频输出、MIDI 驱动和外部硬件测试。
 
 ## 构建 Windows 版本
 
