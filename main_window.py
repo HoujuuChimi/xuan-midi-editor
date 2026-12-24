@@ -132,22 +132,27 @@ class MainWindow(QMainWindow):
             low, high = high, low
 
         self.piano_roll.scene.set_zoom(96.0 * horizontal_zoom / 100.0)
-        # 首次打开空白工程时尽量让默认音域完整落入视口；
-        # 用户设定的垂直缩放作为最大行高，不会为了填满音域而意外放大。
-        base_row_height = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
-        viewport_height = max(1, self.piano_roll.view.viewport().height())
-        range_rows = max(1, high - low + 1)
-        fit_row_height = max(8, min(30, viewport_height // range_rows))
-        row_height = min(base_row_height, fit_row_height)
+        # 垂直缩放百分比直接决定音符行高；不要再为了把整个默认音域
+        # 强行塞进视口而压低缩放，否则默认 100% 会常常变成最小 8–9 px。
+        row_height = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
         self.piano_roll.scene.set_vertical_zoom(row_height)
         self.piano_roll.keyboard.set_row_height(self.piano_roll.scene.row_height)
         self.piano_roll.keyboard.set_show_note_names(bool(self.settings.get("piano_roll", "show_note_names", True)))
-        top_row = 127 - high
         self.piano_roll.view.horizontalScrollBar().setValue(0)
-        self.piano_roll.view.verticalScrollBar().setValue(top_row * self.piano_roll.scene.row_height)
+        self.piano_roll.view.verticalScrollBar().setValue(
+            self._default_vertical_scroll_value(self.piano_roll, low, high, row_height))
         self.piano_roll.keyboard.set_scroll_value(self.piano_roll.view.verticalScrollBar().value())
         self.piano_roll._sync_ruler()
         self.piano_roll._sync_controller_lane()
+
+    @staticmethod
+    def _default_vertical_scroll_value(roll, low: int, high: int, row_height: int | None = None) -> int:
+        """以默认音域中点定位视口，同时严格保留用户设置的纵向缩放。"""
+        height = int(row_height if row_height is not None else roll.scene.row_height)
+        center_pitch = (float(low) + float(high)) * 0.5
+        center_y = (127.0 - center_pitch) * height + height * 0.5
+        viewport_height = max(1, roll.view.viewport().height())
+        return max(0, int(round(center_y - viewport_height * 0.5)))
 
     def _on_undo_clean_changed(self, _clean=False):
         # 窗口关闭/对象析构阶段不再触碰标题或撤销栈。
@@ -284,14 +289,11 @@ class MainWindow(QMainWindow):
                     high = max(0, min(127, int(self.settings.get("piano_roll", "default_high_note", 96))))
                     if low > high:
                         low, high = high, low
-                    row_count = max(1, high - low + 1)
-                    viewport_height = max(1, roll.view.viewport().height())
-                    preferred_row = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
-                    fit_row = max(8, min(30, viewport_height // row_count))
-                    row_height = min(preferred_row, fit_row)
+                    # 无历史视图的工程按偏好设置恢复实际行高，不再自动缩到音域刚好适配。
+                    row_height = max(8, min(30, int(round(14.0 * vertical_zoom / 100.0))))
                     view_state.update({
                         "horizontal": 0,
-                        "vertical": (127 - high) * row_height,
+                        "vertical": self._default_vertical_scroll_value(roll, low, high, row_height),
                         "pixels_per_beat": 96.0 * horizontal_zoom / 100.0,
                         "row_height": row_height,
                     })
