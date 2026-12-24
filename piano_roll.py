@@ -49,15 +49,33 @@ class NoteItem(QGraphicsRectItem):
         if not track_color.isValid():
             track_color = QColor("#419bd7")
         if editable:
-            color = track_color
+            accent = QColor(scene_ref.display_preferences.get("active_note_color", "#419bd7"))
+            if accent.isValid():
+                color = QColor(
+                    int(track_color.red() * 0.72 + accent.red() * 0.28),
+                    int(track_color.green() * 0.72 + accent.green() * 0.28),
+                    int(track_color.blue() * 0.72 + accent.blue() * 0.28),
+                )
+            else:
+                color = QColor(track_color)
             color.setHsv(color.hue(), max(150, color.saturation()), min(245, color.value() + 20))
             self.setBrush(QBrush(color))
-            self.setPen(QPen(color.darker(155), 1))
+            outline = QColor(accent) if accent.isValid() else color.darker(155)
+            self.setPen(QPen(outline, 1))
         else:
-            # 非活动轨道使用更高不透明度和更亮边框，确保与底色明显区分。
-            color = track_color
+            # 非活动轨道把全局参考色与轨道颜色混合，仍保留轨道间的辨识度。
+            inactive = QColor(scene_ref.display_preferences.get("inactive_note_color", "#58758a"))
+            if inactive.isValid():
+                color = QColor(
+                    int(track_color.red() * 0.62 + inactive.red() * 0.38),
+                    int(track_color.green() * 0.62 + inactive.green() * 0.38),
+                    int(track_color.blue() * 0.62 + inactive.blue() * 0.38),
+                    175,
+                )
+            else:
+                color = QColor(track_color)
             h, sat, val, _alpha = color.getHsv()
-            color.setHsv(h, max(35, int(sat * 0.42)), min(220, int(val * 0.92)), 175)
+            color.setHsv(h, max(35, int(sat * 0.72)), min(220, int(val * 0.92)), 175)
             self.setBrush(QBrush(color))
             self.setPen(QPen(QColor(color.red(), color.green(), color.blue(), 245), 1))
         if scene_ref.display_preferences.get("show_note_names", True) and width >= 28 and note_height >= 11:
@@ -512,22 +530,24 @@ class PianoRollScene(QGraphicsScene):
         bottom = min((MAX_PITCH - MIN_PITCH + 1) * row_h,
                      int(rect.bottom() // row_h + 1) * row_h)
 
-        # 音高行底色：黑键对应行稍暗；C 音行可按偏好设置突出显示。
+        # 网格透明度只影响音高底色和参考线，不改变音符本身的不透明度。
         show_c_lines = self.display_preferences.get("show_c_octave_lines", True)
+        grid_alpha = max(0, min(255, int(255 * max(0, min(100, int(
+            self.display_preferences.get("grid_opacity", 100)))) / 100)))
         for y in range(top, bottom, row_h):
             row = int(y // row_h)
             pitch = MAX_PITCH - row
             if pitch % 12 == 0 and show_c_lines:
-                fill = QColor(49, 57, 68)
+                fill = QColor(49, 57, 68, grid_alpha)
             elif pitch % 12 in (1, 3, 6, 8, 10):
-                fill = QColor(35, 38, 44)
+                fill = QColor(35, 38, 44, grid_alpha)
             else:
-                fill = QColor(43, 47, 54)
+                fill = QColor(43, 47, 54, grid_alpha)
             painter.fillRect(QRectF(rect.left(), y, rect.width(), row_h), fill)
-            painter.setPen(QPen(QColor(66, 72, 82), 0.7))
+            painter.setPen(QPen(QColor(66, 72, 82, grid_alpha), 0.7))
             painter.drawLine(QPoint(int(rect.left()), y), QPoint(int(rect.right()), y))
             if pitch % 12 == 0 and show_c_lines:
-                painter.setPen(QPen(QColor(91, 105, 122), 1.1))
+                painter.setPen(QPen(QColor(91, 105, 122, grid_alpha), 1.1))
                 painter.drawLine(QPoint(int(rect.left()), y), QPoint(int(rect.right()), y))
 
         tpb = max(1, int(self.project.ticks_per_beat))
@@ -550,7 +570,7 @@ class PianoRollScene(QGraphicsScene):
                     continue
                 x = self.tick_to_x(tick)
                 if rect.left() - 1 <= x <= rect.right() + 1:
-                    painter.setPen(QPen(QColor(54, 60, 69), 0.6))
+                    painter.setPen(QPen(QColor(54, 60, 69, grid_alpha), 0.6))
                     painter.drawLine(QPoint(int(round(x)), int(rect.top())),
                                      QPoint(int(round(x)), int(rect.bottom())))
 
@@ -562,8 +582,8 @@ class PianoRollScene(QGraphicsScene):
                 continue
             if not is_bar and not self.display_preferences.get("show_beat_lines", True):
                 continue
-            color, width = ((QColor(139, 151, 168), 1.5) if is_bar
-                            else (QColor(91, 101, 116), 0.9))
+            color, width = ((QColor(139, 151, 168, grid_alpha), 1.5) if is_bar
+                            else (QColor(91, 101, 116, grid_alpha), 0.9))
             painter.setPen(QPen(color, width))
             painter.drawLine(QPoint(int(round(x)), int(rect.top())),
                              QPoint(int(round(x)), int(rect.bottom())))
