@@ -33,7 +33,7 @@ def validate_assets(require_soundfont: bool) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="构建 Xuan MIDI Editor（弦） Windows x64 发布目录")
+    parser = argparse.ArgumentParser(description="构建 Xuan MIDI Editor Windows x64 发布目录")
     parser.add_argument("--allow-missing-soundfont", action="store_true",
                         help="允许不附带默认 SoundFont（FluidSynth 模式需用户自行选择音源）")
     parser.add_argument("--clean", action="store_true", help="构建前清理 dist/build")
