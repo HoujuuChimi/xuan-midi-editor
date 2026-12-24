@@ -10,8 +10,8 @@ from unittest.mock import patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 _TEST_HOME = tempfile.TemporaryDirectory(prefix="xuan-midi-qt-tests-")
-os.environ.setdefault("XDG_CONFIG_HOME", os.path.join(_TEST_HOME.name, "config"))
-os.environ.setdefault("XDG_DATA_HOME", os.path.join(_TEST_HOME.name, "data"))
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_TEST_HOME.name, "config")
+os.environ["XDG_DATA_HOME"] = os.path.join(_TEST_HOME.name, "data")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF
 from PyQt6.QtGui import QTransform
