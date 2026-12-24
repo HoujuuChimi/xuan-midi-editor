@@ -134,20 +134,36 @@ class ControllerCanvas(QWidget):
             painter.drawText(QRectF(rect.right() + 2, y - 8, 32, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                              str(value))
 
-        # 与钢琴卷帘共用同一水平缩放、滚动偏移和量化网格。
+        # 与钢琴卷帘共享量化网格；拍线和小节线按动态 Time Signature Map 绘制。
         step = max(1, int(self.scene.grid_unit))
-        first_tick = max(0, int(math.floor(self.owner.scroll_offset / max(1.0, self.owner.pixels_per_beat)
-                                           * self.project.ticks_per_beat / step)) * step)
+        left_tick = max(0, int(self._x_tick(rect.left())))
+        right_tick = max(left_tick, int(self._x_tick(rect.right())))
+        meter_ticks = self.project.iter_meter_ticks(left_tick, right_tick)
+        meter_map = {tick: is_bar for tick, is_bar, _bar, _beat in meter_ticks}
+
+        first_tick = max(0, (left_tick // step) * step)
         tick = first_tick
-        last_tick = self._x_tick(rect.right()) + step
+        last_tick = right_tick + step
         while tick <= last_tick:
-            x = self._tick_x(tick)
-            if rect.left() <= x <= rect.right():
-                is_beat = tick % max(1, self.project.ticks_per_beat) == 0
-                color = QColor("#515966") if is_beat else QColor("#353b45")
-                painter.setPen(QPen(color, 1))
-                painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+            if tick not in meter_map:
+                x = self._tick_x(tick)
+                if rect.left() <= x <= rect.right():
+                    painter.setPen(QPen(QColor("#353b45"), 0.8))
+                    painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
             tick += step
+
+        display = getattr(self.scene, "display_preferences", {})
+        for meter_tick, is_bar, _bar_number, _beat_number in self.project.iter_meter_ticks(left_tick, right_tick):
+            if is_bar and not display.get("show_bar_lines", True):
+                continue
+            if not is_bar and not display.get("show_beat_lines", True):
+                continue
+            x = self._tick_x(meter_tick)
+            if rect.left() <= x <= rect.right():
+                color = QColor("#747f90") if is_bar else QColor("#515966")
+                width = 1.4 if is_bar else 1.0
+                painter.setPen(QPen(color, width))
+                painter.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
 
         track_color = QColor("#70b6e8")
         if 0 <= self.owner.track_index < len(self.project.tracks):
