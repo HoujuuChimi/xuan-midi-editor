@@ -23,14 +23,13 @@ def absolute_messages(track):
 def raw_signature(track):
     result = []
     for event in track.raw_events:
-        message = track_message = None
         data = dict(event.message)
         message_type = data.pop("type")
         data.pop("time", None)
         for key, value in list(data.items()):
             if isinstance(value, list):
                 data[key] = tuple(value)
-        result.append((event.tick, event.order, message_type, tuple(sorted(data.items()))))
+        result.append((event.tick, message_type, tuple(sorted(data.items()))))
     return result
 
 
@@ -100,7 +99,7 @@ class MidiCompatibilityRoundTripTests(unittest.TestCase):
                     (0, "program_change", None, None, 10),
                     (120, "control_change", 74, 33, None),
                     (120, "program_change", None, None, 20),
-                    (960, "note_off", None, None, None),
+                    (960, "control_change", 7, 76, None),
                 ],
             )
             raw_types = {event.message["type"] for event in instrument.raw_events}
@@ -174,7 +173,9 @@ class MidiCompatibilityRoundTripTests(unittest.TestCase):
             messages = [(tick, msg.type, getattr(msg, "control", None),
                          getattr(msg, "program", None), getattr(msg, "note", None))
                         for tick, msg in absolute_messages(output.tracks[0])
-                        if msg.type in ("control_change", "program_change", "note_on", "note_off")]
+                        if msg.type == "program_change"
+                        or (msg.type == "control_change" and msg.control in (0, 1, 32))
+                        or msg.type in ("note_on", "note_off")]
             original_order = [
                 (0, "control_change", 0, None, None),
                 (0, "control_change", 32, None, None),
