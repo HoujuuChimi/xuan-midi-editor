@@ -62,6 +62,7 @@ class MidiNote:
     channel: int | None = None
     source_on_order: int | None = None
     source_off_order: int | None = None
+    release_velocity: int = 0
 
     @property
     def end(self) -> int:
@@ -154,12 +155,13 @@ class MidiProject:
 
     def create_note(self, start: int, duration: int, pitch: int, velocity: int = 100,
                     channel: int | None = None, source_on_order: int | None = None,
-                    source_off_order: int | None = None) -> MidiNote:
+                    source_off_order: int | None = None, release_velocity: int = 0) -> MidiNote:
         note = MidiNote(self.next_note_id, max(0, int(start)), max(1, int(duration)),
                         max(0, min(127, int(pitch))), max(1, min(127, int(velocity))),
                         None if channel is None else max(0, min(15, int(channel))),
                         None if source_on_order is None else int(source_on_order),
-                        None if source_off_order is None else int(source_off_order))
+                        None if source_off_order is None else int(source_off_order),
+                        max(0, min(127, int(release_velocity)))
         self.next_note_id += 1
         return note
 
@@ -449,7 +451,8 @@ class MidiProject:
                         notes.append(MidiNote(max_note_id, start_tick,
                                               max(1, absolute_tick - start_tick),
                                               int(msg.note), velocity, msg_channel,
-                                              start_order, event_order))
+                                              start_order, event_order,
+                                              max(0, min(127, int(msg.velocity)))))
                 elif msg.type == "control_change":
                     controller_kind = {1: "cc1", 7: "cc7", 10: "cc10",
                                        11: "cc11", 64: "sustain"}.get(int(msg.control))
@@ -486,7 +489,7 @@ class MidiProject:
                     notes.append(MidiNote(max_note_id, start_tick,
                                           max(1, absolute_tick - start_tick),
                                           pitch, velocity, pending_channel,
-                                          start_order, None))
+                                          start_order, None, 0))
 
             palette = ["#d66b75", "#d49a55", "#b6a34d", "#72a66b", "#4fa99b",
                        "#4f9dbb", "#668bd0", "#8b79c7", "#b176bd", "#bd7892",
@@ -619,7 +622,8 @@ class MidiProject:
                     on_priority = 7
                     on_order = int(note.note_id) * 2
                 events.append((end, off_priority, off_order,
-                               mido.Message("note_off", channel=channel, note=pitch, velocity=0)))
+                               mido.Message("note_off", channel=channel, note=pitch,
+                                            velocity=max(0, min(127, int(getattr(note, "release_velocity", 0)))))))
                 events.append((start, on_priority, on_order,
                                mido.Message("note_on", channel=channel, note=pitch, velocity=velocity)))
 
