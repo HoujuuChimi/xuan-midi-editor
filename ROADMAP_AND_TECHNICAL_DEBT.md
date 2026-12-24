@@ -7,7 +7,7 @@
 > **文档版本：** 1.0  
 > **记录日期：** 2026-12-24  
 > **记录分支：** `main`  
-> **本轮实现基线提交：** `70d320d2867bd1cfcc8385fb75624be2c5a395a9`（后续提交以 main 最新 HEAD 为准）
+> **V0.8.1 CI 验证提交：** `2197ec40dfe0443b38c10c6d4fd287654afe7138`（Python 3.11 compileall + unittest 全部通过；后续文档提交以 main 最新 HEAD 为准）
 
 ---
 
@@ -65,7 +65,7 @@
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
 - V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
-- V0.8.1 新增的 MIDI 文件往返回归测试已接入 GitHub Actions；CI 通过不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
+- V0.8.1 的 Python 3.11 GitHub Actions 已在提交 2197ec40 上通过 compileall 和全部 unittest；这不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
@@ -443,13 +443,13 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 | 版本 | 目标 | 核心内容 |
 |---|---|---|
-| **V0.8.1** | MIDI 兼容性与设置修复 | 核心实现完成；等待最新 CI、用户 Windows GUI / MIDI / FluidSynth 验收 |
+| **V0.8.1** | MIDI 兼容性与设置修复 | Python 3.11 CI 通过；等待用户 Windows GUI / MIDI / FluidSynth 实机验收 |
 | **V0.9.0** | 完整录音系统 | CC / Pitch Bend / Sustain 录音、延迟补偿、多轨录音、Punch In/Out、循环录音、Take |
 | **V0.10.0** | 高级控制器编辑 | 自由曲线绘制、插值、批量选择、复制粘贴、任意 CC、Aftertouch |
 | **V0.11.0** | 原生工程与工作流 | `.xuan` 格式、轨道状态、Marker、Key Signature、Lyrics |
 | **V1.0.0** | 正式版 | 数据兼容性、回归测试、GUI / 硬件 / 干净 Windows 验收、正式安装包和 Release |
 
-**推荐实际执行顺序：** V0.8.1 先通过自动化 CI 和用户 Windows 实机回归，再进入 V0.9.0 录音增强 → V0.10.0 控制器编辑增强 → V0.11.0 原生工程格式 → V1.0.0 稳定性与发行。
+**推荐实际执行顺序：** 用户完成 V0.8.1 Windows GUI / MIDI / FluidSynth 实机回归后，再进入 V0.9.0 录音增强 → V0.10.0 控制器编辑增强 → V0.11.0 原生工程格式 → V1.0.0 稳定性与发行。
 
 ---
 
