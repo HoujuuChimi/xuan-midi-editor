@@ -14,9 +14,9 @@ os.environ["XDG_CONFIG_HOME"] = os.path.join(_TEST_HOME.name, "config")
 os.environ["XDG_DATA_HOME"] = os.path.join(_TEST_HOME.name, "data")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QTransform
+from PyQt6.QtGui import QTransform, QUndoStack
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QUndoStack
+from PyQt6.QtWidgets import QApplication
 
 from midi_model import MidiProject
 from piano_roll import NoteItem, PianoRollScene, PianoRollView
