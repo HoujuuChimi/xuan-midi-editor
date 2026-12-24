@@ -398,6 +398,7 @@ class MainWindow(QMainWindow):
                 "show_other_tracks": self.settings.get("piano_roll", "show_other_tracks", True),
                 "show_note_names": self.settings.get("piano_roll", "show_note_names", True),
                 "show_c_octave_lines": self.settings.get("piano_roll", "show_c_octave_lines", True),
+                "crosshair_hide_on_leave": self.settings.get("piano_roll", "crosshair_hide_on_leave", False),
                 "show_bar_lines": self.settings.get("piano_roll", "show_bar_lines", True),
                 "show_beat_lines": self.settings.get("piano_roll", "show_beat_lines", True),
                 "show_subdivision_lines": self.settings.get("piano_roll", "show_subdivision_lines", True),
