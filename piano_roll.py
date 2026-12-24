@@ -1,7 +1,7 @@
 """钢琴卷帘窗：网格、音符编辑、播放头、键盘和时间标尺。"""
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPoint, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPoint, QPointF, QTimer, QEvent
 from PyQt6.QtGui import QBrush, QColor, QPen, QPainter, QFont, QTransform, QPolygon, QPalette
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGraphicsView,
                              QGraphicsScene, QGraphicsItem, QGraphicsRectItem, QGraphicsLineItem,
@@ -138,10 +138,18 @@ class PianoRollScene(QGraphicsScene):
             "show_grid": True, "show_bar_lines": True, "show_beat_lines": True,
             "show_subdivision_lines": True, "grid_opacity": 100,
             "active_note_color": "#419bd7", "background_color": "#1f2228", "playhead_color": "#f5504b",
+            "crosshair_color": "#83c9e8", "crosshair_hide_on_leave": False,
         }
         self.playhead_tick = 0
         self.playhead_item: QGraphicsLineItem | None = None
         self._active_state: EditState | None = None
+        # 十字定位线由 drawForeground 绘制，不创建 GraphicsItem，因而不会参与鼠标命中。
+        self._crosshair_pos = QPointF(0.0, 0.0)
+        self._crosshair_visible = False
+        self._crosshair_mouse_pos = QPointF(0.0, 0.0)
+        self._crosshair_has_mouse_pos = False
+        self._crosshair_mouse_inside = False
+        self._crosshair_focus_note_id: int | None = None
         self.selectionChanged.connect(self._emit_selection)
         self.setSceneRect(0, 0, 96 * 4 * 128, (MAX_PITCH - MIN_PITCH + 1) * ROW_HEIGHT)
         self.render_track()
@@ -316,10 +324,53 @@ class PianoRollScene(QGraphicsScene):
                      if item.track_index == self.track_index and item.note_id == note_id), None)
 
     def apply_display_preferences(self, preferences: dict):
-        """应用网格、音名、八度参考线、背景和跨轨道显示选项。"""
+        """应用网格、音名、八度参考线、背景、跨轨道显示及定位线选项。"""
         self.display_preferences.update(preferences)
         self.render_track()
+        self._update_crosshair()
         self.update()
+
+    def set_mouse_position(self, scene_pos: QPointF):
+        """更新鼠标定位；有选中音符时仍以选中音符为十字线锚点。"""
+        bounds = self.sceneRect()
+        self._crosshair_mouse_pos = QPointF(
+            max(bounds.left(), min(bounds.right(), float(scene_pos.x()))),
+            max(bounds.top(), min(bounds.bottom(), float(scene_pos.y()))),
+        )
+        self._crosshair_has_mouse_pos = True
+        self._crosshair_mouse_inside = True
+        self._update_crosshair()
+
+    def set_mouse_inside(self, inside: bool):
+        self._crosshair_mouse_inside = bool(inside)
+        self._update_crosshair()
+
+    def set_crosshair_hide_on_leave(self, enabled: bool):
+        self.display_preferences["crosshair_hide_on_leave"] = bool(enabled)
+        self._update_crosshair()
+
+    def _update_crosshair(self):
+        """无选中音符时跟随鼠标；有选中音符时锚定其起点和音高中心。"""
+        selected = self.selected_note_items()
+        focus_item = next((item for item in selected
+                           if item.note_id == self._crosshair_focus_note_id), None)
+        if focus_item is None and selected:
+            focus_item = min(selected, key=lambda item: (
+                item.sceneBoundingRect().left(), item.sceneBoundingRect().center().y(), item.note_id))
+            self._crosshair_focus_note_id = focus_item.note_id
+
+        hide_on_leave = bool(self.display_preferences.get("crosshair_hide_on_leave", False))
+        if focus_item is not None:
+            rect = focus_item.sceneBoundingRect()
+            self._crosshair_pos = QPointF(rect.left(), rect.center().y())
+            self._crosshair_visible = self._crosshair_mouse_inside or not hide_on_leave
+        elif self._crosshair_has_mouse_pos:
+            self._crosshair_pos = QPointF(self._crosshair_mouse_pos)
+            self._crosshair_visible = self._crosshair_mouse_inside or not hide_on_leave
+        else:
+            self._crosshair_visible = False
+        self.update()
+
 
     def render_track(self):
         """重绘轨道，但保留播放头位置与当前轨道的多选状态。"""
@@ -347,11 +398,12 @@ class PianoRollScene(QGraphicsScene):
                     ghost.setZValue(2)
                     self.addItem(ghost)
 
-        # 播放头在最高图层；其命中由 Scene 按 x 坐标检测，便于整条线拖动。
+        # 播放头在音符图元上方；其命中由 Scene 按 x 坐标检测，便于整条线拖动。
         self.playhead_item = self.addLine(0, 0, 0, height, QPen(QColor(self.display_preferences.get("playhead_color", "#f5504b")), 2))
         self.playhead_item.setZValue(10000)
         self.playhead_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.set_playhead(self.playhead_tick)
+        self._update_crosshair()
 
     def set_playhead(self, tick: int):
         self.playhead_tick = max(0, int(tick))
@@ -368,6 +420,11 @@ class PianoRollScene(QGraphicsScene):
         return self.project.find_note(items[0].track_index, items[0].note_id)
 
     def _emit_selection(self):
+        selected = self.selected_note_items()
+        selected_ids = {item.note_id for item in selected}
+        if self._crosshair_focus_note_id not in selected_ids:
+            self._crosshair_focus_note_id = None
+        self._update_crosshair()
         self.selectionInfoChanged.emit(self.selected_note())
 
     def nudge_selected_notes(self, semitones: int):
@@ -390,6 +447,7 @@ class PianoRollScene(QGraphicsScene):
     # ---------- 鼠标事件：统一委托给 EditState ----------
     def mousePressEvent(self, event):
         pos = event.scenePos()
+        self.set_mouse_position(pos)
         button = event.button()
 
         if button == Qt.MouseButton.RightButton:
@@ -419,6 +477,7 @@ class PianoRollScene(QGraphicsScene):
             target_track, target_note = item.track_index, item.note_id
             self.crossTrackNoteRequested.emit(target_track, target_note)
             self.set_track(target_track)
+            self._crosshair_focus_note_id = target_note
             item = self.note_item_by_id(target_note)
             if item is not None:
                 item.setSelected(True)
@@ -427,6 +486,7 @@ class PianoRollScene(QGraphicsScene):
             return
 
         if isinstance(item, NoteItem) and item.track_index == self.track_index:
+            self._crosshair_focus_note_id = item.note_id
             # Alt+拖动音符主体用于复制；Alt+拖动右边缘仍保留原有的连锁缩放行为。
             local_pos = item.mapFromScene(pos)
             on_right_edge = item.rect().right() - local_pos.x() <= 8.0
@@ -438,6 +498,7 @@ class PianoRollScene(QGraphicsScene):
                 return
             ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
             if ctrl and item.isSelected():
+                self._crosshair_focus_note_id = None
                 item.setSelected(False)
                 event.accept()
                 return
@@ -474,8 +535,10 @@ class PianoRollScene(QGraphicsScene):
     def mouseMoveEvent(self, event):
         if self._active_state is not None:
             self._active_state.update(event.scenePos(), event)
+            self._update_crosshair()
             event.accept()
             return
+        self.set_mouse_position(event.scenePos())
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -483,6 +546,7 @@ class PianoRollScene(QGraphicsScene):
             state = self._active_state
             self._active_state = None
             state.end(event.scenePos(), event)
+            self._update_crosshair()
             event.accept()
             return
         super().mouseReleaseEvent(event)
@@ -594,6 +658,28 @@ class PianoRollScene(QGraphicsScene):
         painter.restore()
 
 
+    def drawForeground(self, painter: QPainter, rect: QRectF):
+        """在所有音符与播放头上方绘制不参与鼠标命中的细十字定位线。"""
+        super().drawForeground(painter, rect)
+        if not self._crosshair_visible:
+            return
+        bounds = self.sceneRect()
+        x, y = self._crosshair_pos.x(), self._crosshair_pos.y()
+        color = QColor(self.display_preferences.get("crosshair_color", "#83c9e8"))
+        if not color.isValid():
+            color = QColor("#83c9e8")
+        color.setAlpha(205)
+        pen = QPen(color, 0, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        painter.save()
+        painter.setPen(pen)
+        if bounds.left() <= x <= bounds.right():
+            painter.drawLine(QPointF(x, bounds.top()), QPointF(x, bounds.bottom()))
+        if bounds.top() <= y <= bounds.bottom():
+            painter.drawLine(QPointF(bounds.left(), y), QPointF(bounds.right(), y))
+        painter.restore()
+
+
 class PianoRollView(QGraphicsView):
     """卷帘视图：Ctrl+滚轮按鼠标所在位置缩放，并处理编辑快捷键。"""
 
@@ -615,6 +701,22 @@ class PianoRollView(QGraphicsView):
         # 让 QGraphicsScene.drawBackground() 负责绘制钢琴卷帘网格；
         # 不设置不透明的 View 背景笔刷，避免场景底网格被纯色背景遮蔽。
         self.setBackgroundBrush(QBrush(Qt.BrushStyle.NoBrush))
+        self.setMouseTracking(True)
+        self.viewport().setMouseTracking(True)
+
+    def viewportEvent(self, event):
+        # 在 viewport 层跟踪鼠标，确保悬停事件不论落在音符上还是网格空白处都能更新定位线。
+        result = super().viewportEvent(event)
+        scene = self.scene()
+        if isinstance(scene, PianoRollScene):
+            event_type = event.type()
+            if event_type in (QEvent.Type.MouseMove, QEvent.Type.Wheel):
+                scene.set_mouse_position(self.mapToScene(event.position().toPoint()))
+            elif event_type == QEvent.Type.Enter:
+                scene.set_mouse_inside(True)
+            elif event_type == QEvent.Type.Leave:
+                scene.set_mouse_inside(False)
+        return result
 
     def wheelEvent(self, event):
         modifiers = event.modifiers()
