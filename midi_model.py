@@ -161,7 +161,7 @@ class MidiProject:
                         None if channel is None else max(0, min(15, int(channel))),
                         None if source_on_order is None else int(source_on_order),
                         None if source_off_order is None else int(source_off_order),
-                        max(0, min(127, int(release_velocity)))
+                        max(0, min(127, int(release_velocity))))
         self.next_note_id += 1
         return note
 
@@ -244,8 +244,8 @@ class MidiProject:
         left, right = max(0, int(start_tick)), max(0, int(end_tick))
         if right < left:
             return
-        changes = sorted({int(t): (max(1, int(n)), max(1, int(d)))
-                          for t, n, d in self.time_signature_changes}.items())
+        changes = sorted({int(t): (n, d)
+                          for t, n, d in self._effective_time_signature_changes()}.items())
         if not changes or changes[0][0] != 0:
             changes.insert(0, (0, (4, 4)))
         bar_number = 1
@@ -453,6 +453,9 @@ class MidiProject:
                                               int(msg.note), velocity, msg_channel,
                                               start_order, event_order,
                                               max(0, min(127, int(msg.velocity)))))
+                    else:
+                        # 孤立 Note Off / velocity=0 Note On 也保留，不能静默丢弃。
+                        self._append_raw_event(raw_events, absolute_tick, event_order, msg, False)
                 elif msg.type == "control_change":
                     controller_kind = {1: "cc1", 7: "cc7", 10: "cc10",
                                        11: "cc11", 64: "sustain"}.get(int(msg.control))
