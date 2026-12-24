@@ -473,34 +473,70 @@ class MidiPlayer(QObject):
         return mido.Message(message_type, skip_checks=True, **kwargs)
 
     def _build_events(self):
+        """构建绝对 Tick 事件队列；保留每条事件的源 MIDI Channel。"""
         events = []
-        has_solo = any(t.solo for t in self.project.tracks)
+        has_solo = any(track.solo for track in self.project.tracks)
+        sequence = 0
         for track in self.project.tracks:
             if track.mute or (has_solo and not track.solo):
                 continue
-            ch = self._safe_midi_int(track.channel, 0, 15)
-            program = self._safe_midi_int(track.program, 0, 127)
-            volume = self._safe_midi_int(track.volume, 0, 127, 100)
-            pan = self._safe_midi_int(track.pan, 0, 127, 64)
-            events.append((0, 0, self._playback_message("program_change", channel=ch, program=program)))
-            events.append((0, 1, self._playback_message("control_change", channel=ch, control=7, value=volume)))
-            events.append((0, 2, self._playback_message("control_change", channel=ch, control=10, value=pan)))
+            default_channel = self._safe_midi_int(track.channel, 0, 15)
+            initial_program_exists = any(
+                not raw.is_meta and raw.tick == 0
+                and raw.message.get("type") == "program_change"
+                and int(raw.message.get("channel", default_channel)) == default_channel
+                for raw in getattr(track, "raw_events", ()))
+            if not initial_program_exists:
+                events.append((0, 0, sequence, self._playback_message(
+                    "program_change", channel=default_channel,
+                    program=self._safe_midi_int(track.program, 0, 127))))
+                sequence += 1
+
+            for control, kind, baseline in (
+                (7, "cc7", self._safe_midi_int(track.volume, 0, 127, 100)),
+                (10, "cc10", self._safe_midi_int(track.pan, 0, 127, 64)),
+            ):
+                exists = any(
+                    event.tick == 0 and event.kind == kind
+                    and (event.channel is None or int(event.channel) == default_channel)
+                    for event in getattr(track, "controller_events", ()))
+                if not exists:
+                    events.append((0, 1, sequence, self._playback_message(
+                        "control_change", channel=default_channel, control=control, value=baseline)))
+                    sequence += 1
+
+            for raw in getattr(track, "raw_events", ()):
+                try:
+                    if raw.is_meta:
+                        continue
+                    message = self.project.raw_event_message(raw)
+                    events.append((max(0, int(raw.tick)), 2,
+                                   int(raw.order) * 100000 + int(raw.event_id), message))
+                except (AttributeError, TypeError, ValueError, KeyError):
+                    continue
+
             for controller_event in getattr(track, "controller_events", ()):
                 tick = max(0, self._safe_midi_int(controller_event.tick, 0, 0x7FFFFFFF))
-                message = self._controller_message(controller_event.kind, controller_event.value, ch)
+                event_channel = default_channel if controller_event.channel is None else self._safe_midi_int(controller_event.channel, 0, 15)
+                message = self._controller_message(controller_event.kind, controller_event.value, event_channel)
                 if message is not None:
-                    events.append((tick, 3, message))
+                    events.append((tick, 3, sequence, message))
+                    sequence += 1
+
             for note in track.notes:
-                start = max(0, self._safe_midi_int(note.start, 0, 0x7FFFFFFF))
-                end = max(start + 1, self._safe_midi_int(note.end, 0, 0x7FFFFFFF, start + 1))
+                ch = default_channel if getattr(note, "channel", None) is None else self._safe_midi_int(note.channel, 0, 15)
+                start_tick = max(0, self._safe_midi_int(note.start, 0, 0x7FFFFFFF))
+                end_tick = max(start_tick + 1, self._safe_midi_int(note.end, 0, 0x7FFFFFFF, start_tick + 1))
                 pitch = self._safe_midi_int(note.pitch, 0, 127, 60)
                 velocity = self._safe_midi_int(note.velocity, 1, 127, 100)
-                events.append((start, 5, self._playback_message(
-                    "note_on", channel=ch, note=pitch, velocity=velocity)))
-                events.append((end, 4, self._playback_message(
+                events.append((end_tick, 4, sequence, self._playback_message(
                     "note_off", channel=ch, note=pitch, velocity=0)))
-        events.sort(key=lambda e: (e[0], e[1]))
-        self._events = events
+                sequence += 1
+                events.append((start_tick, 5, sequence, self._playback_message(
+                    "note_on", channel=ch, note=pitch, velocity=velocity)))
+                sequence += 1
+        events.sort(key=lambda event: (event[0], event[1], event[2]))
+        self._events = [(tick, priority, message) for tick, priority, _order, message in events]
         self._event_index = 0
 
     def _controller_message(self, kind: str, value: int, channel: int):
@@ -536,14 +572,15 @@ class MidiPlayer(QObject):
         self._all_notes_off()
         self.positionChanged.emit(self.current_tick)
 
-    def stop(self):
+    def stop(self, reset_position: bool = True):
         self.cancel_count_in()
         self.timer.stop()
         self.playing = False
         self.recording_mode = False
         self._all_notes_off()
-        self.current_tick = 0
-        self.positionChanged.emit(0)
+        if reset_position:
+            self.current_tick = 0
+        self.positionChanged.emit(self.current_tick)
 
     def seek(self, tick: int):
         """定位到指定 tick；播放中拖动播放头时保持走带状态。"""
@@ -603,11 +640,45 @@ class MidiPlayer(QObject):
                 message = self._controller_message(kind, value, channel)
                 if message is not None:
                     self._send_message(message)
+            # 恢复原始 MIDI Channel 状态（Program、Bank Select、通用 CC、弯音等）。
+            # 同一状态只重发当前 Tick 之前最后一条消息；不重放历史音符或 SysEx。
+            raw_state = {}
+            for raw in getattr(track, "raw_events", ()):
+                try:
+                    if raw.is_meta or int(raw.tick) > self.current_tick:
+                        continue
+                    message = self.project.raw_event_message(raw)
+                    channel_value = getattr(message, "channel", None)
+                    if channel_value is None:
+                        continue
+                    if message.type == "program_change":
+                        key = (int(channel_value), "program")
+                    elif message.type == "control_change":
+                        key = (int(channel_value), "cc", int(message.control))
+                    elif message.type == "pitchwheel":
+                        key = (int(channel_value), "pitchwheel")
+                    elif message.type == "aftertouch":
+                        key = (int(channel_value), "aftertouch")
+                    elif message.type == "polytouch":
+                        key = (int(channel_value), "polytouch", int(message.note))
+                    else:
+                        continue
+                    event_order = (int(raw.tick), int(raw.order), int(raw.event_id))
+                    previous = raw_state.get(key)
+                    if previous is None or event_order > previous[0]:
+                        raw_state[key] = (event_order, message)
+                except (AttributeError, TypeError, ValueError, KeyError):
+                    continue
+            for _key, (_event_order, message) in sorted(
+                    raw_state.items(), key=lambda item: item[1][0]):
+                self._send_message(message)
+
             # 定位到一个持续音符内部时，立即补发 note_on。
             for note in track.notes:
                 if note.start <= self.current_tick < note.end:
+                    note_channel = channel if getattr(note, "channel", None) is None else self._safe_midi_int(note.channel, 0, 15)
                     self._send_message(self._playback_message(
-                        "note_on", channel=channel,
+                        "note_on", channel=note_channel,
                         note=self._safe_midi_int(note.pitch, 0, 127, 60),
                         velocity=self._safe_midi_int(note.velocity, 1, 127, 100)))
 
