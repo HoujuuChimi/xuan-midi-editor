@@ -81,13 +81,25 @@ class PianoRollCrosshairTests(unittest.TestCase):
         second_item = self.scene.note_item_by_id(second.note_id)
         first_item.setSelected(True)
         second_item.setSelected(True)
-        self.scene._crosshair_focus_note_id = first_item.note_id
-        self.scene._update_crosshair()
-
-        # The focus can change without a selectionChanged signal when membership is unchanged.
         self.scene._crosshair_focus_note_id = second_item.note_id
         self.scene._update_crosshair()
-        bounds = second_item.sceneBoundingRect()
+
+        # Click the first note while both remain selected. The clicked note should become
+        # the anchor even though Qt does not emit selectionChanged for an unchanged set.
+        center = first_item.sceneBoundingRect().center()
+        self.view.verticalScrollBar().setValue(max(0, int(center.y() - 150)))
+        viewport_pos = self.view.mapFromScene(center)
+        self.assertTrue(self.view.viewport().rect().contains(viewport_pos))
+        QTest.mouseClick(
+            self.view.viewport(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+            viewport_pos,
+        )
+        _APP.processEvents()
+        bounds = first_item.sceneBoundingRect()
+        self.assertTrue(first_item.isSelected())
+        self.assertTrue(second_item.isSelected())
         self.assertEqual(
             self.scene._crosshair_pos,
             QPointF(bounds.left(), bounds.center().y()),
