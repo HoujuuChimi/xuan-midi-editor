@@ -39,7 +39,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = SettingsManager()
         self.recovery = RecoveryManager()
-        self.project = MidiProject()
+        default_channel = max(1, min(16, int(self.settings.get("midi", "default_channel", 1)))) - 1
+        self.project = MidiProject(default_channel=default_channel)
         self.undo_stack = QUndoStack(self)
         self.player = MidiPlayer(self.project, self)
         self._velocity_old = None
@@ -123,10 +124,22 @@ class MainWindow(QMainWindow):
     def _reset_initial_piano_roll_view(self):
         if self.project.file_path:
             return
-        self.piano_roll.scene.set_zoom(96.0)
+        horizontal_zoom = max(25, min(375, int(self.settings.get("piano_roll", "horizontal_zoom", 100))))
+        vertical_zoom = max(60, min(214, int(self.settings.get("piano_roll", "vertical_zoom", 100))))
+        self.piano_roll.scene.set_zoom(96.0 * horizontal_zoom / 100.0)
+        self.piano_roll.scene.set_vertical_zoom(14.0 * vertical_zoom / 100.0)
+        self.piano_roll.keyboard.set_row_height(self.piano_roll.scene.row_height)
+        self.piano_roll.keyboard.set_show_note_names(bool(self.settings.get("piano_roll", "show_note_names", True)))
+        low = max(0, min(127, int(self.settings.get("piano_roll", "default_low_note", 36))))
+        high = max(0, min(127, int(self.settings.get("piano_roll", "default_high_note", 96))))
+        if low > high:
+            low, high = high, low
+        top_row = 127 - high
         self.piano_roll.view.horizontalScrollBar().setValue(0)
-        self.piano_roll.view.verticalScrollBar().setValue(0)
+        self.piano_roll.view.verticalScrollBar().setValue(top_row * self.piano_roll.scene.row_height)
+        self.piano_roll.keyboard.set_scroll_value(self.piano_roll.view.verticalScrollBar().value())
         self.piano_roll._sync_ruler()
+        self.piano_roll._sync_controller_lane()
 
     def _on_undo_clean_changed(self, _clean=False):
         # 窗口关闭/对象析构阶段不再触碰标题或撤销栈。
@@ -342,6 +355,8 @@ class MainWindow(QMainWindow):
         if hasattr(self, "piano_roll"):
             display = {
                 "show_other_tracks": self.settings.get("piano_roll", "show_other_tracks", True),
+                "show_note_names": self.settings.get("piano_roll", "show_note_names", True),
+                "show_c_octave_lines": self.settings.get("piano_roll", "show_c_octave_lines", True),
                 "show_bar_lines": self.settings.get("piano_roll", "show_bar_lines", True),
                 "show_beat_lines": self.settings.get("piano_roll", "show_beat_lines", True),
                 "show_subdivision_lines": self.settings.get("piano_roll", "show_subdivision_lines", True),
@@ -354,6 +369,9 @@ class MainWindow(QMainWindow):
             }
             self.piano_roll.apply_display_preferences(display)
             self.piano_roll.set_tool(self.settings.get("editing", "default_tool", "cursor"))
+            self.piano_roll.scene.default_note_length = max(1, int(self.settings.get("editing", "default_note_length", 120)))
+            self.piano_roll.scene.snap_on_move = bool(self.settings.get("editing", "snap_on_move", True))
+            self.piano_roll.scene.alt_ripple_resize = bool(self.settings.get("editing", "alt_ripple_resize", True))
             quant_label = self.settings.get("editing", "default_quantization", "1/4 拍")
             quant_index = self.quant_combo.findText(quant_label)
             if quant_index >= 0:
@@ -404,13 +422,26 @@ class MainWindow(QMainWindow):
             with QSignalBlocker(self.backend_combo):
                 self.backend_combo.setCurrentIndex(max(0, self.backend_combo.findData(self.player.backend_mode)))
 
-        if self.settings.get("appearance", "theme", "dark") == "light":
+        theme = str(self.settings.get("appearance", "theme", "dark"))
+        if theme == "system":
+            palette = self.palette()
+            is_light = palette.color(QPalette.ColorRole.Window).lightness() >= 128
+        else:
+            is_light = theme == "light"
+        if is_light:
             self.setStyleSheet("QMainWindow, QWidget { background: #f2f2f2; color: #202020; } QLineEdit, QSpinBox, QComboBox, QListWidget { background: white; color: #202020; }")
         else:
             self.setStyleSheet("")
         shortcuts = self.settings.data.get("shortcuts", {})
         for action, key in [(getattr(self,"save_action",None),"save"),(getattr(self,"undo_action",None),"undo"),(getattr(self,"redo_action",None),"redo"),(getattr(self,"delete_action",None),"delete")]:
             if action and shortcuts.get(key): action.setShortcut(QKeySequence(shortcuts[key]))
+        for action, key, default in (
+            (getattr(self, "cursor_tool_action", None), "cursor_tool", "1"),
+            (getattr(self, "pen_tool_action", None), "pen_tool", "2"),
+            (getattr(self, "toggle_snap_action", None), "toggle_snap", "P"),
+        ):
+            if action:
+                action.setShortcut(QKeySequence(shortcuts.get(key, default)))
         if hasattr(self, "play_pause_action"):
             self.play_pause_action.setShortcut(QKeySequence(shortcuts.get("play_pause", "Space")))
         if hasattr(self, "playback_speed_combo"):
@@ -447,6 +478,15 @@ class MainWindow(QMainWindow):
         self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
         self.redo_action.setShortcut(QKeySequence.StandardKey.Redo)
         self.delete_action = QAction("删除选中音符", self); self.delete_action.setShortcut(QKeySequence("Delete"))
+        self.cursor_tool_action = QAction("选择工具", self)
+        self.pen_tool_action = QAction("画笔工具", self)
+        self.toggle_snap_action = QAction("切换网格吸附", self)
+        for action in (self.cursor_tool_action, self.pen_tool_action, self.toggle_snap_action):
+            action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+            self.addAction(action)
+        self.cursor_tool_action.triggered.connect(lambda: self.piano_roll.set_tool("cursor"))
+        self.pen_tool_action.triggered.connect(lambda: self.piano_roll.set_tool("pen"))
+        self.toggle_snap_action.triggered.connect(self.piano_roll.scene.toggle_snap)
         self.zoom_in_action = QAction("放大", self); self.zoom_in_action.setShortcut(QKeySequence("Ctrl+="))
         self.zoom_out_action = QAction("缩小", self); self.zoom_out_action.setShortcut(QKeySequence("Ctrl+-"))
         self.fit_pitch_action = QAction("自动适应音域", self)
@@ -780,7 +820,8 @@ class MainWindow(QMainWindow):
     def _stop_transport(self):
         if self._recording:
             self._stop_recording(self.player.tick_at_time(time.perf_counter()))
-        self.player.stop()
+        reset = bool(self.settings.get("playback", "stop_returns_to_zero", True))
+        self.player.stop(reset_position=reset)
 
     def _pause_transport(self):
         if self._recording:
@@ -1347,10 +1388,7 @@ class MainWindow(QMainWindow):
         self._keyboard_preview_program = None
 
     def _update_position_status(self, tick: int):
-        tpb = self.project.ticks_per_beat
-        beats_per_bar = self.project.numerator * (4 / self.project.denominator)
-        bar = int(tick / (tpb * beats_per_bar)) + 1
-        beat = (tick / tpb) % beats_per_bar + 1
+        bar, beat = self.project.bar_beat_position(tick)
         seconds = self.project.tick_to_seconds(tick)
         self.piano_roll.set_playhead(tick)
         if self._skip_follow_once:
@@ -1365,7 +1403,8 @@ class MainWindow(QMainWindow):
             return
         self._capture_project_view()
         self.settings.save()
-        project = MidiProject()
+        default_channel = max(1, min(16, int(self.settings.get("midi", "default_channel", 1)))) - 1
+        project = MidiProject(default_channel=default_channel)
         project.tempo_bpm = int(self.settings.get("playback", "default_bpm", 120))
         project.set_tempo_at_tick(0, project.tempo_bpm)
         self._replace_project(project)
