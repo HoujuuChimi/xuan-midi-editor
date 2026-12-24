@@ -60,6 +60,8 @@ class MidiNote:
     pitch: int
     velocity: int = 100
     channel: int | None = None
+    source_on_order: int | None = None
+    source_off_order: int | None = None
 
     @property
     def end(self) -> int:
@@ -74,6 +76,7 @@ class ControllerEvent:
     kind: str
     value: int
     channel: int | None = None
+    source_order: int | None = None
 
 
 @dataclass
@@ -150,15 +153,19 @@ class MidiProject:
         return len(self.tracks) - 1
 
     def create_note(self, start: int, duration: int, pitch: int, velocity: int = 100,
-                    channel: int | None = None) -> MidiNote:
+                    channel: int | None = None, source_on_order: int | None = None,
+                    source_off_order: int | None = None) -> MidiNote:
         note = MidiNote(self.next_note_id, max(0, int(start)), max(1, int(duration)),
                         max(0, min(127, int(pitch))), max(1, min(127, int(velocity))),
-                        None if channel is None else max(0, min(15, int(channel))))
+                        None if channel is None else max(0, min(15, int(channel))),
+                        None if source_on_order is None else int(source_on_order),
+                        None if source_off_order is None else int(source_off_order))
         self.next_note_id += 1
         return note
 
     def create_controller_event(self, tick: int, kind: str, value: int,
-                                channel: int | None = None) -> ControllerEvent:
+                                channel: int | None = None,
+                                source_order: int | None = None) -> ControllerEvent:
         limits = {
             "cc1": (0, 127), "cc7": (0, 127), "cc10": (0, 127),
             "cc11": (0, 127), "sustain": (0, 127), "pitch_bend": (0, 16383),
@@ -169,7 +176,8 @@ class MidiProject:
         event = ControllerEvent(
             self.next_controller_event_id, max(0, int(tick)), kind,
             max(low, min(high, int(value))),
-            None if channel is None else max(0, min(15, int(channel))))
+            None if channel is None else max(0, min(15, int(channel))),
+            None if source_order is None else int(source_order))
         self.next_controller_event_id += 1
         return event
 
@@ -406,7 +414,7 @@ class MidiProject:
             volume, pan = 100, 64
             color = ""
             absolute_tick = 0
-            active: dict[tuple[int, int], deque[tuple[int, int]]] = defaultdict(deque)
+            active: dict[tuple[int, int], deque[tuple[int, int, int]]] = defaultdict(deque)
             notes: list[MidiNote] = []
             controller_events: list[ControllerEvent] = []
             raw_events: list[RawMidiEvent] = []
@@ -432,15 +440,16 @@ class MidiProject:
                     first_channel_seen = True
 
                 if msg.type == "note_on" and msg.velocity > 0:
-                    active[(msg_channel, int(msg.note))].append((absolute_tick, int(msg.velocity)))
+                    active[(msg_channel, int(msg.note))].append((absolute_tick, int(msg.velocity), event_order))
                 elif msg.type in ("note_off", "note_on"):
                     key = (msg_channel, int(msg.note))
                     if active[key]:
-                        start_tick, velocity = active[key].popleft()
+                        start_tick, velocity, start_order = active[key].popleft()
                         max_note_id += 1
                         notes.append(MidiNote(max_note_id, start_tick,
                                               max(1, absolute_tick - start_tick),
-                                              int(msg.note), velocity, msg_channel))
+                                              int(msg.note), velocity, msg_channel,
+                                              start_order, event_order))
                 elif msg.type == "control_change":
                     controller_kind = {1: "cc1", 7: "cc7", 10: "cc10",
                                        11: "cc11", 64: "sustain"}.get(int(msg.control))
@@ -448,7 +457,8 @@ class MidiProject:
                         max_controller_id += 1
                         value = (127 if msg.value >= 64 else 0) if controller_kind == "sustain" else int(msg.value)
                         controller_events.append(ControllerEvent(
-                            max_controller_id, absolute_tick, controller_kind, value, msg_channel))
+                            max_controller_id, absolute_tick, controller_kind, value,
+                            msg_channel, event_order))
                         if absolute_tick == 0 and msg_channel == channel:
                             if msg.control == 7:
                                 volume = int(msg.value)
@@ -460,7 +470,7 @@ class MidiProject:
                     max_controller_id += 1
                     controller_events.append(ControllerEvent(
                         max_controller_id, absolute_tick, "pitch_bend",
-                        int(msg.pitch) + 8192, msg_channel))
+                        int(msg.pitch) + 8192, msg_channel, event_order))
                 else:
                     # Program Change、Bank Select、其他 CC、Aftertouch、SysEx 等均无损保留。
                     if msg.type == "program_change" and absolute_tick == 0 and msg_channel == channel:
@@ -471,11 +481,12 @@ class MidiProject:
             # 避免导入后静默丢失对应 Note On。
             for (pending_channel, pitch), pending_notes in active.items():
                 while pending_notes:
-                    start_tick, velocity = pending_notes.popleft()
+                    start_tick, velocity, start_order = pending_notes.popleft()
                     max_note_id += 1
                     notes.append(MidiNote(max_note_id, start_tick,
                                           max(1, absolute_tick - start_tick),
-                                          pitch, velocity, pending_channel))
+                                          pitch, velocity, pending_channel,
+                                          start_order, None))
 
             palette = ["#d66b75", "#d49a55", "#b6a34d", "#72a66b", "#4fa99b",
                        "#4f9dbb", "#668bd0", "#8b79c7", "#b176bd", "#bd7892",
@@ -581,7 +592,13 @@ class MidiProject:
                         continue
                     message = mido.Message("control_change", channel=channel,
                                            control=control, value=max(0, min(127, value)))
-                events.append((tick, 5, int(controller_event.event_id), message))
+                if getattr(controller_event, "source_order", None) is not None:
+                    event_priority = 4
+                    event_order = int(controller_event.source_order) * 100000 + int(controller_event.event_id)
+                else:
+                    event_priority = 5
+                    event_order = int(controller_event.event_id)
+                events.append((tick, event_priority, event_order, message))
 
             for note in data.notes:
                 pitch = max(0, min(127, int(note.pitch)))
@@ -589,9 +606,21 @@ class MidiProject:
                 channel = default_channel if note.channel is None else max(0, min(15, int(note.channel)))
                 start = max(0, int(note.start))
                 end = max(start + 1, int(note.end))
-                events.append((end, 6, int(note.note_id) * 2,
+                if getattr(note, "source_off_order", None) is not None:
+                    off_priority = 4
+                    off_order = int(note.source_off_order) * 100000 + int(note.note_id)
+                else:
+                    off_priority = 6
+                    off_order = int(note.note_id) * 2
+                if getattr(note, "source_on_order", None) is not None:
+                    on_priority = 4
+                    on_order = int(note.source_on_order) * 100000 + int(note.note_id)
+                else:
+                    on_priority = 7
+                    on_order = int(note.note_id) * 2
+                events.append((end, off_priority, off_order,
                                mido.Message("note_off", channel=channel, note=pitch, velocity=0)))
-                events.append((start, 7, int(note.note_id) * 2,
+                events.append((start, on_priority, on_order,
                                mido.Message("note_on", channel=channel, note=pitch, velocity=velocity)))
 
             events.sort(key=lambda item: (item[0], item[1], item[2]))
