@@ -990,6 +990,9 @@ class MainWindow(QMainWindow):
         if self._recording:
             self._stop_recording(self.player.tick_at_time(time.perf_counter()))
         self.player.stop()
+        # 工程中的既有轨道通道来自 MIDI 文件；default_channel 只决定之后新增轨道的起始分配。
+        project.default_channel = max(1, min(16, int(
+            self.settings.get("midi", "default_channel", 1)))) - 1
         self.project = project
         self._project_dirty = False
         self.undo_stack.clear()
