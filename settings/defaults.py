@@ -1,4 +1,4 @@
-"""Xuan MIDI Editor（弦）默认偏好设置。"""
+"""Xuan MIDI Editor 默认偏好设置。"""
 DEFAULT_SETTINGS = {
     "general": {
         "confirm_on_close": True, "autosave_enabled": True, "autosave_interval_minutes": 5,
