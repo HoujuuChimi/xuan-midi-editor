@@ -613,19 +613,6 @@ class PianoRollView(QGraphicsView):
                 scene.paste_notes(); event.accept(); return
             if key == Qt.Key.Key_D:
                 scene.duplicate_selected_notes(); event.accept(); return
-        if key == Qt.Key.Key_1:
-            scene.set_tool(CURSOR_TOOL)
-            event.accept()
-            return
-        if key == Qt.Key.Key_2:
-            scene.set_tool(PEN_TOOL)
-            event.accept()
-            return
-        if key == Qt.Key.Key_P and not (modifiers & (Qt.KeyboardModifier.ControlModifier |
-                                                      Qt.KeyboardModifier.AltModifier)):
-            scene.toggle_snap()
-            event.accept()
-            return
         if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             step = 12 if modifiers & Qt.KeyboardModifier.ControlModifier else 1
             if key == Qt.Key.Key_Down:
