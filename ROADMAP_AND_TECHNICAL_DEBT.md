@@ -3,11 +3,12 @@
 > 本文件是项目的长期开发备忘录（Roadmap & Technical Debt），供开发者、协作者以及后续接手项目的 AI 阅读。它记录当前代码基线、已确认的功能缺口、优先级、实现约束和验收标准，避免因对话上下文丢失而重复调查或遗漏既定决策。
 >
 > **项目名称：** Xuan MIDI Editor（README 品牌说明可保留“弦”）  
-> **当前代码版本：** V0.8.1（开发候选版；等待用户 Windows 实机验收）  
-> **文档版本：** 1.0  
+> **当前代码版本：** V0.8.1（开发候选版；近期启动与纵向缩放相关崩溃修复已进入 `main`，等待 Windows 实机回归）  
+> **文档版本：** 1.1  
 > **记录日期：** 2026-12-24  
 > **记录分支：** `main`  
-> **V0.8.1 CI 验证提交：** `2197ec40dfe0443b38c10c6d4fd287654afe7138`（Python 3.11 compileall + unittest 全部通过；后续文档提交以 main 最新 HEAD 为准）
+> **当前 `main` HEAD：** `d943ff248437209eb3d19ee58b7665bba2132149`（2026-12-24）  
+> **最新 CI：** [Python checks #21](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51569399251) — success；Python 3.11，Ruff F821、`compileall`、16/16 `unittest` 全部通过。
 
 ---
 
@@ -65,10 +66,26 @@
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
 - V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
-- V0.8.1 的 Python 3.11 GitHub Actions 已在提交 2197ec40 上通过 compileall 和全部 unittest；这不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
+- 当前 `main` 的最新提交为 `d943ff248437209eb3d19ee58b7665bba2132149`。最新 Python 3.11 GitHub Actions（Run `51569399251`）已通过 Ruff F821 未定义名称检查、`python -m compileall -q .` 和全部 16 项 unittest；这不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
+
+---
+
+### 2.3 2026-12-24：最近 Windows 崩溃反馈与修复
+
+本轮用户在 Windows / Python 3.11 实机运行时反馈了两组问题。对应修复均已提交到 `main`，但尚未获得用户对最新代码的复测结果。
+
+| 用户观察到的问题 | 原因与修复 | 提交 |
+|---|---|---|
+| 程序启动阶段 `AttributeError: 'MainWindow' object has no attribute 'piano_roll'` | `_create_actions()` 先于 `_create_central_ui()` 执行；原代码在连接 `toggle_snap_action` 时立即访问 `self.piano_roll.scene`。改为 lambda 延迟到动作触发时再访问，避免初始化阶段解引用尚未创建的钢琴卷帘。 | [`84e7c2d`](https://github.com/HoujuuChimi/xuan-midi-editor/commit/84e7c2dc97a62996d8776c896c3ea1a26141fb99) |
+| 程序启动后打开/刷新工程时 `NameError: QGraphicsSimpleTextItem is not defined`；新增音符或重绘钢琴卷帘也可能触发同一图元创建路径 | `NoteItem` 创建音符标签时使用 `QGraphicsSimpleTextItem`，但 `piano_roll.py` 未导入该类。已补上导入；同时在 `set_vertical_zoom()` 中，当取整后的行高没有变化时跳过整轨重绘，避免无意义的图元销毁和重建。 | [`91115b5`](https://github.com/HoujuuChimi/xuan-midi-editor/commit/91115b56e476a8b59f5046c2dcaa8ff7edd422c7) |
+| 默认纵向缩放启动后落到最小值，默认音域显示与缩放预期不符 | 初始视图逻辑此前为了把整个默认音域塞进视口，会把偏好设置的行高再次压缩。现改为直接依据 `vertical_zoom` 计算行高（限制在 8–30 px），并以默认音域中点定位视口；首次打开且没有历史视图的工程也使用同一规则，已有工程的历史视图仍优先恢复。 | [`0e1fbca`](https://github.com/HoujuuChimi/xuan-midi-editor/commit/0e1fbcaab3cd3d42506c10dbc278d7998e08c504) |
+
+为降低同类漏导入问题再次进入主分支的概率，CI 已增加 `ruff check --select F821 .` 未定义名称检查，见 [`d943ff2`](https://github.com/HoujuuChimi/xuan-midi-editor/commit/d943ff248437209eb3d19ee58b7665bba2132149)。最新 CI 的静态检查、编译检查和 16 项单元测试全部通过。需要注意：这些检查不实例化完整 PyQt 主窗口，也不覆盖音符图元创建、播放期间缩放等 Windows GUI 运行时路径。
+
+**当前待确认：** 用户需在最新 `main` 源码上重新验证程序启动、打开 MIDI、创建/删除音符，以及播放期间连续调整纵向缩放。此前的 `NameError` 出现在 `render_track()` 创建 `NoteItem` 的路径，因此它可以解释至少一部分重绘时崩溃；但最新代码是否彻底解决所有缩放交互问题，仍以实机回归结果为准。
 
 ---
 
@@ -161,6 +178,7 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 - 网格透明度只影响网格和背景参考线，不影响音符透明度。
 - 设置文件中未知或旧字段仍由 SettingsManager 合并保留；删除默认字段不会自动清理用户已有 JSON 中的历史键。
 - 系统主题识别基于 Qt 当前窗口调色板；不同 Windows 主题、Qt Style 和高对比度设置仍需实际核对。
+- 纵向缩放的默认值、滚动定位、音符图元重绘和播放期间调整缩放需作为同一组 GUI 回归项检查；不要仅凭 `compileall` 或单元测试判定通过。
 
 ### 4.3 设置验收清单
 
@@ -327,9 +345,12 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 ### 7.2 默认通道设置
 
-- 当前设置页存在“默认 MIDI 通道”，但新建轨道逻辑主要使用自动通道分配序列。
-- 应明确默认通道是“所有新轨道统一使用”“仅第一轨使用”还是“自动分配的起始通道”。
-- 默认值与自动分配逻辑不得互相矛盾。
+V0.8.1 已明确默认通道的生效边界：
+
+- `default_channel` 作为新工程第一条轨道及后续自动分配轨道的通道起点。
+- 打开已有工程后，仍保留用户偏好的默认通道，供之后新增轨道使用。
+- 在设置页 Apply 更改默认通道时，会立即更新当前工程后续新增轨道使用的默认通道；不会重写现有音符或既有轨道的 MIDI Channel。
+- 共享通道的 Program / CC / Pitch Bend 冲突仍按 7.1 的规则处理；默认通道设置不代表轨道间通道状态隔离。
 
 ### 7.3 轨道元数据
 
@@ -408,7 +429,7 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
 - `tests/test_recording_transport_math.py`：录音量化、播放倍率时间换算。
 - `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
-- `.github/workflows/ci.yml`：Python 3.11 compileall + unittest，push / pull_request 自动运行。
+- `.github/workflows/ci.yml`：Python 3.11 Ruff F821 未定义名称检查、compileall + unittest，push / pull_request 自动运行。最新运行 `51569399251` 三个检查步骤均通过，16 项 unittest 全部通过。
 
 这些测试不代表完整功能覆盖。后续每个新增功能都应提供对应的单元测试或集成测试。
 
@@ -427,7 +448,7 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 ### 10.3 每次交付的最低检查
 
-- 所有 Python 文件可通过 AST / compileall。
+- Ruff `F821` 未定义名称检查通过；所有 Python 文件可通过 `compileall`。
 - 所有自动化测试通过。
 - MIDI 导入 / 导出新增用例通过。
 - ZIP / 构建产物完整性检查通过。
@@ -443,7 +464,7 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 | 版本 | 目标 | 核心内容 |
 |---|---|---|
-| **V0.8.1** | MIDI 兼容性与设置修复 | Python 3.11 CI 通过；等待用户 Windows GUI / MIDI / FluidSynth 实机验收 |
+| **V0.8.1** | MIDI 兼容性与设置修复 | MIDI 数据兼容性与偏好设置实现；修复启动期 `piano_roll` 初始化顺序、`QGraphicsSimpleTextItem` 漏导入及默认纵向缩放计算；最新 CI 通过，等待 Windows GUI / MIDI / FluidSynth 实机回归 |
 | **V0.9.0** | 完整录音系统 | CC / Pitch Bend / Sustain 录音、延迟补偿、多轨录音、Punch In/Out、循环录音、Take |
 | **V0.10.0** | 高级控制器编辑 | 自由曲线绘制、插值、批量选择、复制粘贴、任意 CC、Aftertouch |
 | **V0.11.0** | 原生工程与工作流 | `.xuan` 格式、轨道状态、Marker、Key Signature、Lyrics |
@@ -496,7 +517,7 @@ V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但
 
 1. **版本路线表**：标记已完成、部分完成或延期。
 2. **功能状态表**：只将实际实现并验证的内容标记为已实现。
-3. **验收记录**：写明自动化测试、GUI 测试、设备测试、Windows 构建分别是否通过。
+3. **验收记录**：写明自动化测试、GUI 测试、设备测试、Windows 构建分别是否通过；对启动期和视图重绘类错误，应记录用户实际复测结果。
 4. **已知问题**：新增尚未解决的问题，并在修复后注明对应提交。
 5. **代码基线**：记录更新后的主分支提交 SHA 和日期。
 
