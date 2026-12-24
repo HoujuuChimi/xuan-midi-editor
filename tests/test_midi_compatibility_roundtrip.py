@@ -99,11 +99,13 @@ class MidiCompatibilityRoundTripTests(unittest.TestCase):
                     (0, "program_change", None, None, 10),
                     (120, "control_change", 74, 33, None),
                     (120, "program_change", None, None, 20),
-                    (960, "control_change", 7, 76, None),
                 ],
             )
+            self.assertIn((960, "cc7", 76), [
+                (event.tick, event.kind, event.value) for event in instrument.controller_events
+            ])
             raw_types = {event.message["type"] for event in instrument.raw_events}
-            self.assertTrue({"sysex", "aftertouch", "polytouch", "lyrics", "marker"}.issubset(raw_types))
+            self.assertTrue({"sysex", "aftertouch", "polytouch", "lyrics", "marker", "note_off"}.issubset(raw_types))
 
             project.save(str(round_trip_path))
             restored = MidiProject()
