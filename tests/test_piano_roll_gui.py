@@ -155,6 +155,27 @@ class PianoRollCrosshairTests(unittest.TestCase):
                          item.sceneBoundingRect().center().y())
         self.assertIs(self.scene.itemAt(target, QTransform()), item)
 
+    def test_redraw_preserves_the_focused_note_in_multi_selection(self):
+        second = self.project.create_note(960, 360, 70, 88)
+        self.project.tracks[0].notes.append(second)
+        self.scene.render_track()
+        first_item = self.scene.note_item_by_id(self.note.note_id)
+        second_item = self.scene.note_item_by_id(second.note_id)
+        first_item.setSelected(True)
+        second_item.setSelected(True)
+        self.scene._crosshair_focus_note_id = second.note_id
+        self.scene._update_crosshair()
+
+        self.scene.set_vertical_zoom(18)
+        refreshed = self.scene.note_item_by_id(second.note_id)
+        self.assertIsNotNone(refreshed)
+        bounds = refreshed.sceneBoundingRect()
+        self.assertEqual(self.scene._crosshair_focus_note_id, second.note_id)
+        self.assertEqual(
+            self.scene._crosshair_pos,
+            QPointF(bounds.left(), bounds.center().y()),
+        )
+
     def test_vertical_zoom_rerenders_note_labels_at_the_new_row_height(self):
         item_before = self.scene.note_item_by_id(self.note.note_id)
         self.assertIsNotNone(item_before)
