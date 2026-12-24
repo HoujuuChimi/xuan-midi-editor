@@ -4,11 +4,11 @@
 >
 > **项目名称：** Xuan MIDI Editor（README 品牌说明可保留“弦”）  
 > **当前代码版本：** V0.8.1（开发候选版；近期启动与纵向缩放相关崩溃修复已进入 `main`，等待 Windows 实机回归）  
-> **文档版本：** 1.1  
+> **文档版本：** 1.2  
 > **记录日期：** 2026-12-24  
 > **记录分支：** `main`  
-> **当前 `main` HEAD：** `d943ff248437209eb3d19ee58b7665bba2132149`（2026-12-24）  
-> **最新 CI：** [Python checks #21](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51569399251) — success；Python 3.11，Ruff F821、`compileall`、16/16 `unittest` 全部通过。
+> **本轮功能代码基线：** `376c347cc1b68ce91777200c330e1199f6d5f4ee`（2026-12-24）  
+> **Qt GUI 回归 CI：** [Python checks #35](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51578056563) — 正在运行；此前 #32–#34 分别暴露了缺少 EGL 系统库和测试导入路径问题，已修正后重跑。最终状态以 #35 的完成结果为准。
 
 ---
 
@@ -42,7 +42,7 @@
 |---|---|---|
 | 标准 MIDI 新建、打开、保存 | ✅ | 使用 mido；保存为 MIDI Type 1；PPQ 时间基准；Type 2 / SMPTE 会明确拒绝 |
 | MIDI 事件兼容性 | 🟡 | 保留多通道音符、Program/Bank、任意 CC、Aftertouch、SysEx、常见 Meta、release velocity 和来源事件顺序；暂不提供所有原始事件的专属编辑 UI |
-| 多轨钢琴卷帘 | ✅ | 多轨、音符创建/移动/缩放/删除 |
+| 多轨钢琴卷帘 | ✅ | 多轨、音符创建/移动/缩放/删除；增加顶层非交互式十字定位线，悬停跟随鼠标、选中音符后锚定音符起点/音高，可选鼠标离开隐藏 |
 | 音符批量操作 | ✅ | 复制、剪切、粘贴、全选、快速复制、框选删除 |
 | 力度编辑 | ✅ | 单音符、批量力度和 Velocity 控制轨道 |
 | 撤销 / 重做 | ✅ | 基于 QUndoStack，主要音符、轨道、Tempo 和控制器操作已接入 |
@@ -66,7 +66,7 @@
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
 - V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
-- 当前 `main` 的最新提交为 `d943ff248437209eb3d19ee58b7665bba2132149`。最新 Python 3.11 GitHub Actions（Run `51569399251`）已通过 Ruff F821 未定义名称检查、`python -m compileall -q .` 和全部 16 项 unittest；这不代表完成 Windows GUI、FluidSynth 音频或真实 MIDI 设备验证。
+- V0.8.1 纯逻辑回归此前已在 Python 3.11 通过 16 项 unittest。当前 CI 新增 PyQt6 offscreen GUI 测试：创建主窗口（Mock MIDI/音频端口）、生成音符标签、模拟播放状态下纵向缩放，并检查十字线鼠标跟随、选中音符锚定、多选焦点切换、离开/返回显隐和不拦截图元命中。当前修正后的 CI #35 正在运行；即使该运行通过，也只代表 Ubuntu offscreen Qt 行为通过，不代表 Windows 桌面显示、FluidSynth 音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
@@ -85,7 +85,7 @@
 
 为降低同类漏导入问题再次进入主分支的概率，CI 已增加 `ruff check --select F821 .` 未定义名称检查，见 [`d943ff2`](https://github.com/HoujuuChimi/xuan-midi-editor/commit/d943ff248437209eb3d19ee58b7665bba2132149)。最新 CI 的静态检查、编译检查和 16 项单元测试全部通过。需要注意：这些检查不实例化完整 PyQt 主窗口，也不覆盖音符图元创建、播放期间缩放等 Windows GUI 运行时路径。
 
-**当前待确认：** 用户需在最新 `main` 源码上重新验证程序启动、打开 MIDI、创建/删除音符，以及播放期间连续调整纵向缩放。此前的 `NameError` 出现在 `render_track()` 创建 `NoteItem` 的路径，因此它可以解释至少一部分重绘时崩溃；但最新代码是否彻底解决所有缩放交互问题，仍以实机回归结果为准。
+**当前待确认：** 用户需在最新 `main` 源码上重新验证程序启动、打开 MIDI、创建/删除音符，以及播放期间连续调整纵向缩放；同时验证十字线在高 DPI、不同 Qt Style、实际 Windows 鼠标事件下的显示效果。offscreen GUI 测试不覆盖显卡驱动、DPI 缩放、窗口合成器或真实音频输出。
 
 ---
 
@@ -158,6 +158,7 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 |---|---|
 | show_note_names | 钢琴卷帘音符图元和左侧键盘按设置显示音名 |
 | show_c_octave_lines | 控制钢琴卷帘 C 音八度参考线 |
+| crosshair_hide_on_leave | 启用后，鼠标离开钢琴卷帘视口时隐藏十字线；重新进入后恢复显示 |
 | grid_opacity | 控制网格底色、量化线和拍线透明度 |
 | active_note_color / inactive_note_color | 与轨道颜色混合，分别应用于当前轨道和参考轨道音符 |
 | horizontal_zoom / vertical_zoom | 启动空白工程，以及首次打开且没有视图记录的 MIDI 文件时应用 |
@@ -179,6 +180,7 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 - 设置文件中未知或旧字段仍由 SettingsManager 合并保留；删除默认字段不会自动清理用户已有 JSON 中的历史键。
 - 系统主题识别基于 Qt 当前窗口调色板；不同 Windows 主题、Qt Style 和高对比度设置仍需实际核对。
 - 纵向缩放的默认值、滚动定位、音符图元重绘和播放期间调整缩放需作为同一组 GUI 回归项检查；不要仅凭 `compileall` 或单元测试判定通过。
+- 十字线通过 `PianoRollScene.drawForeground()` 绘制，不创建 `QGraphicsItem`，因此不会进入 `itemAt()` 命中列表；默认鼠标离开不隐藏，可通过 `crosshair_hide_on_leave` 偏好设置选择隐藏。多选时，最近点击的音符作为定位锚点；没有明确焦点时按音符时间位置、音高和 ID 确定锚点。
 
 ### 4.3 设置验收清单
 
@@ -188,6 +190,8 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 - 恢复默认后每个相关控件与实际行为都回到默认状态。
 - 打开一个从未打开的 MIDI 文件时，默认缩放与音域生效；再次打开时恢复工程专属视图。
 - 修改主题、音符颜色、网格透明度、工具快捷键、移动吸附和 Alt 连锁缩放分别验证实际效果。
+- 十字线未选中音符时跟随鼠标；选中/多选音符时跟随当前焦点音符；取消选择后回到鼠标位置。
+- 勾选“鼠标离开钢琴卷帘时隐藏十字定位线”，移出视口后隐藏、移回后恢复；关闭该选项则离开后仍可见。
 
 ---
 
@@ -429,7 +433,8 @@ V0.8.1 已明确默认通道的生效边界：
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
 - `tests/test_recording_transport_math.py`：录音量化、播放倍率时间换算。
 - `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
-- `.github/workflows/ci.yml`：Python 3.11 Ruff F821 未定义名称检查、compileall + unittest，push / pull_request 自动运行。最新运行 `51569399251` 三个检查步骤均通过，16 项 unittest 全部通过。
+- `tests/test_piano_roll_gui.py`：Qt offscreen 测试，覆盖鼠标定位跟随、选中音符定位、多选焦点、离开/返回显隐、不拦截 `itemAt()` 命中、音符标签重绘、纵向缩放以及 MainWindow 启动和播放期间缩放。
+- `.github/workflows/ci.yml`：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu `libegl1` / `libgl1`，设置 `QT_QPA_PLATFORM=offscreen` 与 `SDL_AUDIODRIVER=dummy`。新 GUI 测试首次运行修复了 EGL 运行库与 `QUndoStack` 导入路径后，当前 #35 正在验证。
 
 这些测试不代表完整功能覆盖。后续每个新增功能都应提供对应的单元测试或集成测试。
 
@@ -441,7 +446,7 @@ V0.8.1 已明确默认通道的生效边界：
 | MIDI 往返测试 | 标准 MIDI 导入、保存、重新导入不丢事件 |
 | 播放队列测试 | 同 Tick 排序、seek、pause / resume 状态恢复 |
 | Mock RtMidi 测试 | 设备枚举、消息回调、端口断开、录音逻辑 |
-| Qt GUI 测试 | 主窗口、控制器曲线、快捷键、设置行为 |
+| Qt GUI 测试 | 主窗口初始化、音符图元标签、控制器曲线、快捷键、设置行为、十字定位线以及播放期间缩放 |
 | Windows 音频测试 | MIDI 输出、FluidSynth、SoundFont、音效参数 |
 | 硬件测试 | 外部键盘 Note / CC / Pitch Bend / Sustain 输入 |
 | 发布测试 | PyInstaller onedir、无 Python 环境、DLL / SoundFont / 许可证 |
@@ -464,7 +469,7 @@ V0.8.1 已明确默认通道的生效边界：
 
 | 版本 | 目标 | 核心内容 |
 |---|---|---|
-| **V0.8.1** | MIDI 兼容性与设置修复 | MIDI 数据兼容性与偏好设置实现；修复启动期 `piano_roll` 初始化顺序、`QGraphicsSimpleTextItem` 漏导入及默认纵向缩放计算；最新 CI 通过，等待 Windows GUI / MIDI / FluidSynth 实机回归 |
+| **V0.8.1** | MIDI 兼容性与设置修复 | MIDI 数据兼容性与偏好设置实现；修复启动期 `piano_roll` 初始化顺序、`QGraphicsSimpleTextItem` 漏导入及默认纵向缩放计算；新增 Vocaloid 风格非交互式十字定位线与 Qt offscreen GUI 回归；CI #35 验证中，等待 Windows GUI / MIDI / FluidSynth 实机回归 |
 | **V0.9.0** | 完整录音系统 | CC / Pitch Bend / Sustain 录音、延迟补偿、多轨录音、Punch In/Out、循环录音、Take |
 | **V0.10.0** | 高级控制器编辑 | 自由曲线绘制、插值、批量选择、复制粘贴、任意 CC、Aftertouch |
 | **V0.11.0** | 原生工程与工作流 | `.xuan` 格式、轨道状态、Marker、Key Signature、Lyrics |
