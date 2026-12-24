@@ -178,12 +178,24 @@ class MidiProject:
             return None
         return next((n for n in self.tracks[track_index].notes if n.note_id == note_id), None)
 
+    def _effective_time_signature_changes(self) -> list[tuple[int, int, int]]:
+        changes = sorted((max(0, int(t)), max(1, int(n)), max(1, int(d)))
+                         for t, n, d in (self.time_signature_changes or []))
+        if not changes:
+            changes = [(0, max(1, int(self.numerator)), max(1, int(self.denominator)))]
+        elif (len(changes) == 1 and changes[0][0] == 0
+              and changes[0][1:] == (4, 4)
+              and (int(self.numerator), int(self.denominator)) != (4, 4)):
+            # 兼容旧版本或外部代码直接修改 numerator / denominator 的用法。
+            changes = [(0, max(1, int(self.numerator)), max(1, int(self.denominator)))]
+        return changes
+
     def time_signature_at_tick(self, tick: int) -> tuple[int, int]:
         numerator, denominator = 4, 4
-        for change_tick, num, den in sorted(self.time_signature_changes):
+        for change_tick, num, den in self._effective_time_signature_changes():
             if change_tick > int(tick):
                 break
-            numerator, denominator = max(1, int(num)), max(1, int(den))
+            numerator, denominator = num, den
         return numerator, denominator
 
     def beat_ticks_at_tick(self, tick: int) -> int:
@@ -198,8 +210,8 @@ class MidiProject:
     def bar_beat_position(self, tick: int) -> tuple[int, float]:
         """返回 1-based 小节和拍位置；拍号变化点视为新小节起点。"""
         target = max(0, int(tick))
-        changes = sorted({int(t): (max(1, int(n)), max(1, int(d)))
-                          for t, n, d in self.time_signature_changes}.items())
+        changes = sorted({int(t): (n, d)
+                          for t, n, d in self._effective_time_signature_changes()}.items())
         if not changes or changes[0][0] != 0:
             changes.insert(0, (0, (4, 4)))
         bar_number = 1
@@ -286,7 +298,18 @@ class MidiProject:
                         end_tick = max(end_tick, max(0, int(event.tick)))
                     except (AttributeError, TypeError, ValueError, OverflowError, RecursionError):
                         continue
-        return max(self.bar_ticks_at_tick(end_tick), end_tick + self.bar_ticks_at_tick(end_tick))
+        # Tempo / Time Signature Map 是全局工程事件，即使其位置晚于最后一个音符，
+        # 时间轴和播放范围也必须覆盖这些事件。
+        for event_group in (getattr(self, "tempo_changes", ()),
+                            getattr(self, "time_signature_changes", ())):
+            for event in event_group:
+                try:
+                    event_tick = event[0] if isinstance(event, (tuple, list)) else event.tick
+                    end_tick = max(end_tick, max(0, int(event_tick)))
+                except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
+                    continue
+        bar_length = self.bar_ticks_at_tick(end_tick)
+        return max(bar_length, end_tick + bar_length)
 
     def set_tempo_at_tick(self, tick: int, bpm: float) -> None:
         tick = max(0, int(tick))
