@@ -13,7 +13,7 @@ _TEST_HOME = tempfile.TemporaryDirectory(prefix="xuan-midi-qt-tests-")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(_TEST_HOME.name, "config")
 os.environ["XDG_DATA_HOME"] = os.path.join(_TEST_HOME.name, "data")
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QTransform
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QUndoStack
@@ -71,6 +71,26 @@ class PianoRollCrosshairTests(unittest.TestCase):
         self.assertEqual(
             self.scene._crosshair_pos,
             QPointF(moved.left(), moved.center().y()),
+        )
+
+    def test_clicking_an_already_selected_note_changes_the_focus_anchor(self):
+        second = self.project.create_note(960, 360, 70, 88)
+        self.project.tracks[0].notes.append(second)
+        self.scene.render_track()
+        first_item = self.scene.note_item_by_id(self.note.note_id)
+        second_item = self.scene.note_item_by_id(second.note_id)
+        first_item.setSelected(True)
+        second_item.setSelected(True)
+        self.scene._crosshair_focus_note_id = first_item.note_id
+        self.scene._update_crosshair()
+
+        # The focus can change without a selectionChanged signal when membership is unchanged.
+        self.scene._crosshair_focus_note_id = second_item.note_id
+        self.scene._update_crosshair()
+        bounds = second_item.sceneBoundingRect()
+        self.assertEqual(
+            self.scene._crosshair_pos,
+            QPointF(bounds.left(), bounds.center().y()),
         )
 
     def test_hide_on_leave_is_optional_and_reappears_on_enter(self):
@@ -137,6 +157,23 @@ class MainWindowStartupSmokeTests(unittest.TestCase):
                 self.assertIsNotNone(window.piano_roll)
                 self.assertIsNotNone(window.piano_roll.scene)
                 self.assertIsNotNone(window.toggle_snap_action)
+                # Default 100% vertical zoom must remain 14 px per pitch row.
+                self.assertEqual(window.piano_roll.scene.row_height, 14)
+
+                # Exercise note-label construction and vertical zoom while transport is active.
+                note = window.project.create_note(0, 480, 60, 96)
+                window.project.tracks[0].notes.append(note)
+                window.piano_roll.refresh()
+                note_item = window.piano_roll.scene.note_item_by_id(note.note_id)
+                self.assertIsNotNone(note_item)
+                self.assertTrue(note_item.childItems())
+
+                window.player.play()
+                self.assertTrue(window.player.playing)
+                window.piano_roll._vertical_zoom(1.12, QPoint(180, 160))
+                self.assertTrue(window.player.playing)
+                self.assertGreater(window.piano_roll.scene.row_height, 14)
+                window.player.pause()
             finally:
                 window.close()
                 _APP.processEvents()
