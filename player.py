@@ -630,14 +630,17 @@ class MidiPlayer(QObject):
                     event_tick = max(0, int(controller_event.tick))
                     if event_tick > self.current_tick:
                         continue
+                    event_channel = channel if controller_event.channel is None else self._safe_midi_int(controller_event.channel, 0, 15)
                     kind = str(controller_event.kind)
-                    previous = latest.get(kind)
-                    if previous is None or (event_tick, int(controller_event.event_id)) > previous[:2]:
-                        latest[kind] = (event_tick, int(controller_event.event_id), int(controller_event.value))
+                    key = (event_channel, kind)
+                    event_order = (event_tick, int(controller_event.event_id))
+                    previous = latest.get(key)
+                    if previous is None or event_order > previous[0]:
+                        latest[key] = (event_order, int(controller_event.value))
                 except (AttributeError, TypeError, ValueError, OverflowError):
                     continue
-            for kind, (_event_tick, _event_id, value) in latest.items():
-                message = self._controller_message(kind, value, channel)
+            for (event_channel, kind), (_event_order, value) in latest.items():
+                message = self._controller_message(kind, value, event_channel)
                 if message is not None:
                     self._send_message(message)
             # 恢复原始 MIDI Channel 状态（Program、Bank Select、通用 CC、弯音等）。
