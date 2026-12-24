@@ -87,9 +87,15 @@ class PianoRollCrosshairTests(unittest.TestCase):
         # Click the first note while both remain selected. The clicked note should become
         # the anchor even though Qt does not emit selectionChanged for an unchanged set.
         center = first_item.sceneBoundingRect().center()
-        self.view.verticalScrollBar().setValue(max(0, int(center.y() - 150)))
+        self.view.centerOn(center)
+        _APP.processEvents()
         viewport_pos = self.view.mapFromScene(center)
-        self.assertTrue(self.view.viewport().rect().contains(viewport_pos))
+        self.assertTrue(
+            self.view.viewport().rect().contains(viewport_pos),
+            f"note center {center} mapped outside viewport as {viewport_pos}; "
+            f"viewport={self.view.viewport().rect()} scroll="
+            f"{self.view.horizontalScrollBar().value()},{self.view.verticalScrollBar().value()}",
+        )
         QTest.mouseClick(
             self.view.viewport(),
             Qt.MouseButton.LeftButton,
