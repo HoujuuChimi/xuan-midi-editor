@@ -53,7 +53,7 @@ class MidiPlayer(QObject):
         self._start_seconds = 0.0
         self._events = []
         self._event_index = 0
-        self._last_beat = -1
+        self._last_beat = None
         self._click_high = None
         self._click_low = None
         self._tone_cache = {}
@@ -694,7 +694,7 @@ class MidiPlayer(QObject):
         self._start_tick = self.current_tick
         self._start_seconds = self.project.tick_to_seconds(self.current_tick)
         self._start_time = time.perf_counter()
-        self._last_beat = -1
+        self._last_beat = None
         self.playing = True
         self._metronome_for_tick(self.current_tick)
         self.timer.start()
@@ -740,7 +740,7 @@ class MidiPlayer(QObject):
                 self._start_seconds = 0.0
                 self._start_time = time.perf_counter()
                 self._event_index = 0
-                self._last_beat = -1
+                self._last_beat = None
             elif not self.recording_mode:
                 self.stop()
                 self.playbackFinished.emit()
@@ -756,12 +756,15 @@ class MidiPlayer(QObject):
             self._event_index += 1
 
     def _metronome_for_tick(self, tick: int):
-        beat = int(tick // self.project.ticks_per_beat)
-        if self.metronome_enabled and beat != self._last_beat and beat >= 0:
+        """按当前 Tick 所处的拍号计算节拍；变拍号后拍长与强拍位置同步更新。"""
+        bar_number, beat_position = self.project.bar_beat_position(tick)
+        beat_number = max(1, int(math.floor(float(beat_position) + 1e-8)))
+        beat_key = (int(bar_number), beat_number)
+        if self.metronome_enabled and beat_key != self._last_beat:
             if self._click_high:
-                sound = self._click_high if beat % max(1, self.project.numerator) == 0 else self._click_low
+                sound = self._click_high if beat_number == 1 else self._click_low
                 sound.play()
-        self._last_beat = beat
+        self._last_beat = beat_key
 
     def _all_notes_off(self):
         if self.backend_mode == "fluidsynth" and self.fluid_engine is not None:
