@@ -51,6 +51,21 @@ class PianoRollCrosshairTests(unittest.TestCase):
         self.assertAlmostEqual(self.scene._crosshair_pos.x(), expected.x(), places=3)
         self.assertAlmostEqual(self.scene._crosshair_pos.y(), expected.y(), places=3)
 
+    def test_crosshair_remains_under_stationary_pointer_after_scrolling(self):
+        viewport_point = QPoint(160, 140)
+        QTest.mouseMove(self.view.viewport(), viewport_point)
+        _APP.processEvents()
+
+        horizontal = self.view.horizontalScrollBar()
+        vertical = self.view.verticalScrollBar()
+        horizontal.setValue(min(horizontal.maximum(), horizontal.value() + 45))
+        vertical.setValue(min(vertical.maximum(), vertical.value() + 35))
+        _APP.processEvents()
+
+        expected = self.view.mapToScene(viewport_point)
+        self.assertAlmostEqual(self.scene._crosshair_pos.x(), expected.x(), places=3)
+        self.assertAlmostEqual(self.scene._crosshair_pos.y(), expected.y(), places=3)
+
     def test_selected_note_anchors_crosshair_and_mouse_no_longer_moves_it(self):
         item = self.scene.note_item_by_id(self.note.note_id)
         self.assertIsNotNone(item)
