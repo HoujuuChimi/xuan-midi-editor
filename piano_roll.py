@@ -198,7 +198,7 @@ class PianoRollScene(QGraphicsScene):
             return False
         min_start = min(n.start for n in notes)
         self.note_clipboard = [
-            (n.start - min_start, n.pitch, n.duration, n.velocity)
+            (n.start - min_start, n.pitch, n.duration, n.velocity, getattr(n, "channel", None))
             for n in sorted(notes, key=lambda n: (n.start, n.pitch, n.note_id))
         ]
         return True
@@ -210,8 +210,13 @@ class PianoRollScene(QGraphicsScene):
         if self.snap_enabled:
             offset = self.snap_tick(offset)
         notes = []
-        for rel_start, pitch, duration, velocity in self.note_clipboard:
-            notes.append(self.project.create_note(offset + rel_start, duration, pitch, velocity))
+        for entry in self.note_clipboard:
+            if len(entry) >= 5:
+                rel_start, pitch, duration, velocity, channel = entry[:5]
+            else:
+                rel_start, pitch, duration, velocity = entry
+                channel = None
+            notes.append(self.project.create_note(offset + rel_start, duration, pitch, velocity, channel=channel))
         self.undo_stack.push(AddNotesCommand(
             self.project, self.track_index, notes, self.changed_callback,
             "快速复制音符" if duplicate else "粘贴音符"))
