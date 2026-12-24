@@ -114,7 +114,10 @@ class NoteCopyMoveEditState(EditState):
             return
         color = QColor(getattr(track, "color", "#419bd7"))
         for note in self.source_notes:
-            clone = self.scene.project.create_note(note.start, note.duration, note.pitch, note.velocity, channel=getattr(note, "channel", None))
+            clone = self.scene.project.create_note(
+                note.start, note.duration, note.pitch, note.velocity,
+                channel=getattr(note, "channel", None),
+                release_velocity=getattr(note, "release_velocity", 0))
             self.new_notes.append(clone)
             preview = QGraphicsRectItem(0, 0, self.scene.duration_to_width(clone.duration),
                                         self.scene.row_height - 1)
