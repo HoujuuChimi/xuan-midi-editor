@@ -60,7 +60,9 @@ class NoteMoveEditState(EditState):
         if primary is None:
             return
         # 以主音符的新起点对齐网格，再把相同偏移量应用到整组音符。
-        target_start = self.scene.snap_tick(primary[0] + raw_delta)
+        raw_target = primary[0] + raw_delta
+        target_start = (self.scene.snap_tick(raw_target) if self.scene.snap_on_move
+                        else max(0, int(round(raw_target))))
         delta_tick = target_start - primary[0]
         pitch_delta = int(round(-dy / self.scene.row_height))
         self.new_values = {}
@@ -197,10 +199,11 @@ class NoteResizeEditState(EditState):
         dx = pos.x() - self.press_x
         raw_delta = dx / max(1.0, self.scene.pixels_per_beat) * self.scene.project.ticks_per_beat
         q = self.scene.grid_unit
+        minimum_duration = q if self.scene.snap_enabled else 1
         if self.scene.snap_enabled:
-            new_duration = max(q, int(round((old_duration + raw_delta) / q) * q))
+            new_duration = max(minimum_duration, int(round((old_duration + raw_delta) / q) * q))
         else:
-            new_duration = max(q, int(round(old_duration + raw_delta)))
+            new_duration = max(minimum_duration, int(round(old_duration + raw_delta)))
         delta = new_duration - old_duration
         self.new_duration = new_duration
         self.new_values = {}
@@ -246,11 +249,14 @@ class NoteDrawEditState(EditState):
         self.pitch = 60
         self.duration = 1
         self.preview = None
+        self.press_x = 0.0
+        self.dragged = False
 
     def begin(self, pos, event):
+        self.press_x = pos.x()
         self.start_tick = self.scene.snap_tick(self.scene.x_to_tick(pos.x()))
         self.pitch = self.scene.y_to_pitch(pos.y())
-        self.duration = self.scene.grid_unit
+        self.duration = max(1, int(self.scene.default_note_length))
         x = self.scene.tick_to_x(self.start_tick)
         y = self.scene.pitch_to_y(self.pitch)
         self.preview = QGraphicsRectItem(0, 0, self.scene.duration_to_width(self.duration),
@@ -264,7 +270,11 @@ class NoteDrawEditState(EditState):
 
     def update(self, pos, event):
         end_tick = self.scene.snap_tick(self.scene.x_to_tick(pos.x()))
-        self.duration = max(self.scene.grid_unit, end_tick - self.start_tick)
+        if abs(pos.x() - self.press_x) > 1.0:
+            self.dragged = True
+        if self.dragged:
+            minimum_duration = self.scene.grid_unit if self.scene.snap_enabled else 1
+            self.duration = max(minimum_duration, end_tick - self.start_tick)
         if self.preview is not None:
             self.preview.setRect(0, 0, self.scene.duration_to_width(self.duration),
                                  self.scene.row_height - 1)
