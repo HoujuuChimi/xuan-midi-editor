@@ -42,6 +42,7 @@ class SettingsDialog(QDialog):
         self._check(f, "piano_roll", "show_note_names", "在音符上显示音名")
         self._check(f, "piano_roll", "show_c_octave_lines", "突出显示 C 音八度参考线")
         self._check(f, "grid", "show_grid", "显示钢琴卷帘网格")
+        self._spin(f, "grid", "grid_opacity", "网格不透明度（%）", 0, 100)
         self._check(f, "piano_roll", "show_bar_lines", "显示小节线")
         self._check(f, "piano_roll", "show_beat_lines", "显示拍子线")
         self._check(f, "piano_roll", "show_subdivision_lines", "显示量化细分线")
