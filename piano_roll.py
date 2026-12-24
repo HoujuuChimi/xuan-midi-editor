@@ -726,11 +726,16 @@ class PianoRollView(QGraphicsView):
         scene = self.scene()
         if isinstance(scene, PianoRollScene):
             event_type = event.type()
-            if event_type in (QEvent.Type.MouseMove, QEvent.Type.Wheel, QEvent.Type.Enter):
+            if event_type in (QEvent.Type.MouseMove, QEvent.Type.Wheel):
                 self._crosshair_viewport_pos = event.position().toPoint()
                 self._crosshair_has_viewport_pos = True
                 self._crosshair_mouse_inside = True
                 scene.set_mouse_position(self.mapToScene(self._crosshair_viewport_pos))
+            elif event_type == QEvent.Type.Enter:
+                # Enter 通知不保证携带坐标；复用上次记录的 viewport 位置即可。
+                self._crosshair_mouse_inside = True
+                self._refresh_crosshair_from_viewport()
+                scene.set_mouse_inside(True)
             elif event_type == QEvent.Type.Leave:
                 self._crosshair_mouse_inside = False
                 scene.set_mouse_inside(False)
