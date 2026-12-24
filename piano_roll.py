@@ -415,7 +415,9 @@ class PianoRollScene(QGraphicsScene):
 
             if on_right_edge:
                 state = NoteResizeEditState(
-                    self, item, ripple=bool(modifiers & Qt.KeyboardModifier.AltModifier)
+                    self, item,
+                    ripple=(bool(modifiers & Qt.KeyboardModifier.AltModifier)
+                            and bool(self.alt_ripple_resize))
                 )
             else:
                 state = NoteMoveEditState(self, item)
