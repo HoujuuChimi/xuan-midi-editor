@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QFormLayout, QHBoxLayout, QComboBox,
-    QPushButton, QDialogButtonBox, QLabel
+    QDialog, QWidget, QVBoxLayout, QFormLayout, QComboBox,
+    QDialogButtonBox, QLabel
 )
 
 
@@ -20,7 +20,7 @@ class RecordChannelRoutingDialog(QDialog):
             "将外部 MIDI 键盘的输入通道分配到不同工程轨道。"
             "未指定的通道会录入录音开始时选中的轨道。"
         ))
-        form_widget = QDialog(self)
+        form_widget = QWidget(self)
         form = QFormLayout(form_widget)
         self.route_controls = {}
         for channel in range(16):
