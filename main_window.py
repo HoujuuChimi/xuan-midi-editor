@@ -57,6 +57,8 @@ class MainWindow(QMainWindow):
         self._record_track_ref = None
         self._record_open_notes = defaultdict(deque)
         self._live_input_channels = defaultdict(deque)
+        # 记录当前被实时监听打开的 Sustain 通道，防止设备断开/停止监听时踏板卡住。
+        self._live_input_sustain_channels = set()
         self._record_macro_open = False
         self._record_quantize_enabled = True
         self._record_quantize_grid = max(1, self.project.ticks_per_beat // 4)
@@ -1123,18 +1125,20 @@ class MainWindow(QMainWindow):
                                    self._record_quantize_enabled)
 
     def _commit_recorded_note(self, track_ref, pitch: int, velocity: int,
-                              start_tick: int, end_tick: int):
+                              start_tick: int, end_tick: int,
+                              release_velocity: int = 0):
         if track_ref is None or not any(item is track_ref for item in self.project.tracks):
             return
         start, duration = self._quantize_recorded_range(start_tick, end_tick)
         note = self.project.create_note(
-            start, duration, pitch, velocity, channel=int(track_ref.channel))
+            start, duration, pitch, velocity, channel=int(track_ref.channel),
+            release_velocity=max(0, min(127, int(release_velocity))))
         self._ensure_record_macro()
         self.undo_stack.push(AddNoteToTrackCommand(
             self.project, track_ref, note, self.refresh_after_command))
 
     def _release_live_input_notes(self):
-        """释放所有由输入监听转发且尚未收到 Note Off 的音符。"""
+        """释放监听音符与延音踏板状态，避免切换/断开输入设备后卡音。"""
         for key, queued in list(self._live_input_channels.items()):
             pitch = int(key[1])
             while queued:
@@ -1144,6 +1148,13 @@ class MainWindow(QMainWindow):
                 except (AttributeError, TypeError, ValueError):
                     break
         self._live_input_channels.clear()
+        for channel in tuple(self._live_input_sustain_channels):
+            try:
+                self.player.send_live_message(mido.Message(
+                    "control_change", channel=int(channel), control=64, value=0))
+            except (AttributeError, TypeError, ValueError):
+                pass
+        self._live_input_sustain_channels.clear()
 
     def _on_monitor_input_changed(self, checked: bool):
         self._save_playback_setting("monitor_input", bool(checked))
@@ -1208,7 +1219,8 @@ class MainWindow(QMainWindow):
                     if self._record_punch_range is not None:
                         event_tick = min(event_tick, self._record_punch_range[1])
                     self._commit_recorded_note(
-                        track_ref, recorded_pitch, velocity, start_tick, event_tick)
+                        track_ref, recorded_pitch, velocity, start_tick, event_tick,
+                        release_velocity=max(0, min(127, int(getattr(message, "velocity", 0)))))
             return
 
         # CC / Pitch Bend / Aftertouch 等在实时监听开启时也转发到路由目标通道。
@@ -1217,6 +1229,11 @@ class MainWindow(QMainWindow):
             if hasattr(message, "channel"):
                 routed_message = message.copy(channel=target_channel, time=0)
             self.player.send_live_message(routed_message)
+            if message_type == "control_change" and int(message.control) == 64:
+                if int(message.value) >= 64:
+                    self._live_input_sustain_channels.add(target_channel)
+                else:
+                    self._live_input_sustain_channels.discard(target_channel)
 
         if self._recording and self._record_active:
             self._record_controller_message(message, timestamp, input_channel)
