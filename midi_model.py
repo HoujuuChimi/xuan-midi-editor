@@ -183,6 +183,19 @@ class MidiProject:
         self.next_controller_event_id += 1
         return event
 
+    def create_raw_event(self, track: TrackData, tick: int, message,
+                         order: int | None = None) -> RawMidiEvent:
+        """将实时输入等外部消息作为原始 MIDI 事件加入指定轨道。"""
+        if not any(candidate is track for candidate in self.tracks):
+            raise ValueError("原始 MIDI 事件的目标轨道不属于当前工程")
+        source_order = self.next_raw_event_id if order is None else int(order)
+        before = len(track.raw_events)
+        self._append_raw_event(track.raw_events, max(0, int(tick)), source_order,
+                               message.copy(time=0), False)
+        event = track.raw_events[before]
+        track.raw_events.sort(key=lambda item: (item.tick, item.order, item.event_id))
+        return event
+
     def find_note(self, track_index: int, note_id: int) -> Optional[MidiNote]:
         if not 0 <= track_index < len(self.tracks):
             return None
