@@ -1017,9 +1017,12 @@ class MainWindow(QMainWindow):
         had_content = False
         for key, pending in list(self._record_open_notes.items()):
             while pending:
-                start_tick, velocity, track_ref, pitch = pending.popleft()
+                start_tick, velocity, track_ref, pitch, source_on_order = pending.popleft()
+                self._record_source_order += 1
                 self._commit_recorded_note(
-                    track_ref, pitch, velocity, start_tick, max(start_tick + 1, closing_tick))
+                    track_ref, pitch, velocity, start_tick, max(start_tick + 1, closing_tick),
+                    source_on_order=source_on_order,
+                    source_off_order=self._record_source_order)
                 had_content = True
             self._record_open_notes.pop(key, None)
 
@@ -1145,12 +1148,15 @@ class MainWindow(QMainWindow):
 
     def _commit_recorded_note(self, track_ref, pitch: int, velocity: int,
                               start_tick: int, end_tick: int,
-                              release_velocity: int = 0):
+                              release_velocity: int = 0,
+                              source_on_order: int | None = None,
+                              source_off_order: int | None = None):
         if track_ref is None or not any(item is track_ref for item in self.project.tracks):
             return
         start, duration = self._quantize_recorded_range(start_tick, end_tick)
         note = self.project.create_note(
             start, duration, pitch, velocity, channel=int(track_ref.channel),
+            source_on_order=source_on_order, source_off_order=source_off_order,
             release_velocity=max(0, min(127, int(release_velocity))))
         self._ensure_record_macro()
         self.undo_stack.push(AddNoteToTrackCommand(
@@ -1224,22 +1230,26 @@ class MainWindow(QMainWindow):
             if not self._recording or not self._record_active:
                 return
             event_tick = self._record_tick_for_timestamp(timestamp)
+            self._record_source_order += 1
+            source_order = self._record_source_order
             if is_note_on:
                 if self._record_tick_in_range(event_tick):
                     self._record_open_notes[key].append((
                         event_tick, max(1, min(127, incoming_velocity)),
-                        target_track, pitch))
+                        target_track, pitch, source_order))
             else:
                 pending = self._record_open_notes.get(key)
                 if pending:
-                    start_tick, velocity, track_ref, recorded_pitch = pending.popleft()
+                    start_tick, velocity, track_ref, recorded_pitch, source_on_order = pending.popleft()
                     if not pending:
                         self._record_open_notes.pop(key, None)
                     if self._record_punch_range is not None:
                         event_tick = min(event_tick, self._record_punch_range[1])
                     self._commit_recorded_note(
                         track_ref, recorded_pitch, velocity, start_tick, event_tick,
-                        release_velocity=max(0, min(127, int(getattr(message, "velocity", 0)))))
+                        release_velocity=max(0, min(127, int(getattr(message, "velocity", 0)))),
+                        source_on_order=source_on_order,
+                        source_off_order=source_order)
             return
 
         # CC / Pitch Bend / Aftertouch 等在实时监听开启时也转发到路由目标通道。
