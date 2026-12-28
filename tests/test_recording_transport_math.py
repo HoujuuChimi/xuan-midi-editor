@@ -32,6 +32,39 @@ class PlaybackSpeedTests(unittest.TestCase):
     def test_negative_elapsed_is_zero(self):
         self.assertEqual(scaled_elapsed_seconds(-1.0, 1.0), 0.0)
 
+class InputLatencyCompensationTests(unittest.TestCase):
+    def test_positive_latency_moves_event_earlier_using_tempo_map(self):
+        from recording_utils import compensate_input_latency_tick
+        class TempoProject:
+            def tick_to_seconds(self, tick):
+                # 120 BPM until tick 480, then 60 BPM.
+                return min(tick, 480) / 960 + max(0, tick - 480) / 480
+            def seconds_to_tick(self, seconds):
+                # Inverse of the piecewise map above.
+                if seconds <= 0.5:
+                    return round(seconds * 960)
+                return 480 + round((seconds - 0.5) * 480)
+        project=TempoProject()
+        self.assertEqual(compensate_input_latency_tick(project, 720, 100, 1.0), 672)
+
+    def test_latency_uses_playback_speed_as_real_time_compensation(self):
+        from recording_utils import compensate_input_latency_tick
+        project = type("Project", (), {
+            "tick_to_seconds": lambda self, tick: tick / 480.0,
+            "seconds_to_tick": lambda self, seconds: round(seconds * 480.0),
+        })()
+        self.assertEqual(compensate_input_latency_tick(project, 480, 100, 0.5), 456)
+        self.assertEqual(compensate_input_latency_tick(project, 480, 100, 2.0), 384)
+
+    def test_negative_latency_moves_event_later_and_zero_is_unchanged(self):
+        from recording_utils import compensate_input_latency_tick
+        project = type("Project", (), {
+            "tick_to_seconds": lambda self, tick: tick / 480.0,
+            "seconds_to_tick": lambda self, seconds: round(seconds * 480.0),
+        })()
+        self.assertEqual(compensate_input_latency_tick(project, 480, -100, 1.0), 528)
+        self.assertEqual(compensate_input_latency_tick(project, 480, 0, 1.0), 480)
+
 
 if __name__ == "__main__":
     unittest.main()
