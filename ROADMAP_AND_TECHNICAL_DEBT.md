@@ -8,7 +8,7 @@
 > **记录日期：** 2026-12-28  
 > **记录分支：** main  
 > **V0.9.0 录音功能回归基线：** c5ca29bf1bf65a4732b8237e47ed8ae39cd14520（2026-12-28）  
-> **最新录音回归 CI：** [Python checks #80](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/52325618892) — success；Python 3.11、Ruff F821、compileall、35/35 unittest 通过，包含 Qt offscreen、Mock MIDI 输入、Sustain 自动释放、Note Off Release Velocity 和同 Tick 源事件顺序测试。
+> **最新录音回归 CI：** [Python checks #83](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/52325919060) — success；Python 3.11、Ruff F821、compileall、36/36 unittest 通过，包含 Qt offscreen、Mock MIDI 输入、通道路由对话框、Sustain 自动释放、Note Off Release Velocity 和同 Tick 源事件顺序测试。
 
 ---
 
@@ -429,7 +429,7 @@ V0.8.1 已明确默认通道的生效边界：
 
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
 - tests/test_recording_transport_math.py：录音量化、播放倍率时间换算、Tempo Map 感知输入延迟补偿。
-- tests/test_recording_input.py：Mock RtMidi 输入下的输入 Channel 路由、Note Off Release Velocity、Note/Controller 同 Tick 源顺序、CC1/7/10/11/64、Pitch Bend、Aftertouch、Poly Aftertouch、任意 CC / Bank Select 原始事件保留、MIDI 保存重载、Punch Tick 过滤、循环边界、实时监听 Sustain 释放与 Take 结束时自动写入 Sustain Off。
+- tests/test_recording_input.py：Mock RtMidi 输入下的通道路由对话框、输入 Channel 路由、Note Off Release Velocity、Note/Controller 同 Tick 源顺序、CC1/7/10/11/64、Pitch Bend、Aftertouch、Poly Aftertouch、任意 CC / Bank Select 原始事件保留、MIDI 保存重载、Punch Tick 过滤、循环边界、实时监听 Sustain 释放与 Take 结束时自动写入 Sustain Off。
 - `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
 - `tests/test_piano_roll_gui.py`：Qt offscreen 测试覆盖鼠标定位跟随、选中音符锚点、多选点击切换焦点、离开/返回显隐、绘制不增加 GraphicsItem 且不拦截 `itemAt()`、滚动时静止鼠标位置保持、重绘后多选焦点保留、音符标签重绘、默认纵向缩放、MainWindow 初始化与播放期间缩放。
 - .github/workflows/ci.yml：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu libegl1 / libgl1，设置 QT_QPA_PLATFORM=offscreen 与 SDL_AUDIODRIVER=dummy。V0.9.0 CI #64 的 34 项测试全部通过；#65 将验证随后提交的通道路由对话框容器修正。
