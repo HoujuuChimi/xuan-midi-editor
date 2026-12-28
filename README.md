@@ -174,8 +174,9 @@ python build_windows.py --allow-missing-soundfont --clean
 
 ## 当前限制与已知事项
 
-- V0.8.0 引入的外部 MIDI 键盘录音、设备枚举和实际输出仍需要在不同 MIDI 设备、驱动及 Windows 环境中进一步验证。
-- 当前实时录音仅处理 Note On / Note Off，不录制输入端的 CC、Pitch Bend 等控制器消息。
+- V0.9.0 的 MIDI 输入、控制器录制、通道路由、Punch 和循环录音已通过 Mock RtMidi / Qt offscreen 自动化测试，但仍需真实 MIDI 键盘/控制器、Windows 驱动和录音时序实机验证。
+- Take 当前是逐轮写入工程、各轮独立撤销的录音组；尚未提供 Take 浏览、试听、切换、合并、删除界面；控制器曲线在 Take 结束时提交，不在录音中实时预览。
+- 输入延迟补偿目前为全局毫秒值，不按 MIDI 设备单独保存。
 - 没有附带 FluidSynth DLL 或默认 SoundFont；FluidSynth 需要用户自行准备运行库和音色文件。
 - 普通 MIDI 输出设备选择与 FluidSynth 软件合成器是两条不同的输出路径。
 - 项目当前没有提供已完成全面硬件验收的免安装 Windows 发行包。
@@ -186,7 +187,7 @@ python build_windows.py --allow-missing-soundfont --clean
 欢迎通过 GitHub Issues 报告问题或提出建议。提交问题时，请尽量附上：
 
 - Windows 版本与 Python 版本。
-- 编辑器版本（例如 V0.8.1）。
+- 编辑器版本（例如 V0.9.0 开发版）。
 - 使用的播放后端（MIDI 或 FluidSynth）。
 - MIDI 设备名称、驱动信息，以及可重复的操作步骤。
 - 相关错误信息或终端输出。
@@ -201,5 +202,5 @@ python build_windows.py --allow-missing-soundfont --clean
 
 ---
 
-**项目版本：V0.8.1（开发候选版）**  
+**当前开发版本：V0.9.0（开发中）**  
 **项目状态：持续开发中**
