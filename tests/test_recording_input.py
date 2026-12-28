@@ -70,6 +70,7 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         window._record_open_notes.clear()
         window._record_controller_buffers.clear()
         window._record_raw_buffers.clear()
+        window._record_open_sustain.clear()
         window._record_quantize_enabled = False
         window._record_quantize_grid = 120
         window._record_previous_loop_settings = None
@@ -118,6 +119,11 @@ class RecordingInputIntegrationTests(unittest.TestCase):
                  for event in self.track_b.controller_events]
         self.assertIn(("cc1", 37, self.track_b.channel), kinds)
         self.assertIn(("sustain", 127, self.track_b.channel), kinds)
+        self.assertIn(("sustain", 0, self.track_b.channel), kinds)
+        self.assertEqual(
+            [value for kind, value, _channel in kinds if kind == "sustain"],
+            [127, 0],
+        )
         self.assertIn(("pitch_bend", 6144, self.track_b.channel), kinds)
         raw_types = [event.message["type"] for event in self.track_b.raw_events]
         self.assertEqual(raw_types, ["aftertouch", "polytouch", "control_change", "control_change"])
