@@ -856,29 +856,200 @@ class MainWindow(QMainWindow):
             self.player.pause()
         elif self.player.current_tick >= self.project.length_ticks():
             self.player.seek(0)
+
+        punch_enabled = self.punch_enabled_check.isChecked()
+        punch_start = int(self.punch_in_spin.value())
+        punch_end = int(self.punch_out_spin.value())
+        if punch_enabled and punch_end <= punch_start:
+            QMessageBox.warning(self, "录音范围无效", "Punch Out 必须大于 Punch In。")
+            with QSignalBlocker(self.record_button):
+                self.record_button.setChecked(False)
+            return
+
         self._release_live_input_notes()
         self._recording = True
         self._record_active = False
         self._record_track_index = max(0, min(self._selected_track_index, len(self.project.tracks) - 1))
         self._record_track_ref = self.project.tracks[self._record_track_index]
+        configured_routes = self.settings.get("recording", "channel_routes", {}) or {}
+        self._record_route_tracks = {}
+        for channel_text, track_index in configured_routes.items():
+            try:
+                channel, index = int(channel_text), int(track_index)
+                if 0 <= channel <= 15 and 0 <= index < len(self.project.tracks):
+                    self._record_route_tracks[channel] = self.project.tracks[index]
+            except (TypeError, ValueError):
+                continue
         self._record_open_notes.clear()
+        self._record_controller_buffers.clear()
+        self._record_raw_buffers.clear()
+        self._record_source_order = 0
+        self._record_take_count = 0
+        self._record_take_index = 1
+        self._record_macro_open = False
         self._record_quantize_enabled = self.record_quantize_check.isChecked()
         self._record_quantize_grid = self._record_grid()
+        self._record_punch_range = (punch_start, punch_end) if punch_enabled else None
+
+        self._record_previous_loop_settings = (
+            bool(self.player.loop_enabled),
+            int(self.player.loop_start_tick),
+            self.player.loop_end_tick,
+        )
+        if punch_enabled:
+            range_start, range_end = punch_start, punch_end
+            self.player.seek(range_start)
+        else:
+            range_start = 0 if self.record_loop_check.isChecked() else max(0, self.player.current_tick)
+            range_end = self.project.length_ticks()
+        self.player.set_loop_range(range_start, range_end)
+        self.player.loop_enabled = bool(self.record_loop_check.isChecked())
+        self._begin_record_take()
+
         beats = self.count_in_spin.value()
         self.record_button.setText("预备拍…" if beats else "录音中…")
-        self.statusBar().showMessage("录音准备中：预备拍…" if beats else "录音已准备，等待 MIDI 输入…", 3000)
+        description = (f"Punch：{range_start}–{range_end} Tick" if punch_enabled
+                       else f"从 Tick {range_start} 开始")
+        self.statusBar().showMessage(
+            f"录音准备中：{description}；{ '循环录音' if self.record_loop_check.isChecked() else '单轮录音' }",
+            4000)
         self.player.start_count_in(beats, self._activate_recording)
+
+    def _begin_record_take(self):
+        self._record_take_index = max(1, int(self._record_take_index))
+        self.record_take_label.setText(f"Take {self._record_take_index}")
 
     def _activate_recording(self):
         if not self._recording:
             return
         self._record_active = True
-        self.record_button.setText("■ 结束录音")
+        self.record_button.setText(f"■ 结束录音 · Take {self._record_take_index}")
         self.player.recording_mode = True
         self.player.play()
         track_name = self._record_track_ref.name if self._record_track_ref is not None else "未知轨道"
+        route_count = len(self._record_route_tracks)
         self.statusBar().showMessage(
-            f"正在录音：{track_name}；按录音按钮结束录音。", 5000)
+            f"正在录音：{track_name}；{route_count} 条输入通道路由；当前 Take {self._record_take_index}。",
+            5000)
+
+    def _ensure_record_macro(self):
+        if not self._record_macro_open:
+            self.undo_stack.beginMacro(f"MIDI 录音 Take {self._record_take_index}")
+            self._record_macro_open = True
+
+    def _record_tick_for_timestamp(self, timestamp: float) -> int:
+        tick = self.player.tick_at_time(timestamp)
+        return compensate_input_latency_tick(
+            self.project, tick,
+            float(self.settings.get("recording", "input_latency_ms", 0)),
+            self.player.playback_speed,
+        )
+
+    def _record_tick_in_range(self, tick: int) -> bool:
+        if self._record_punch_range is None:
+            return True
+        start, end = self._record_punch_range
+        return start <= int(tick) <= end
+
+    def _buffer_for_track(self, buffer, track_ref):
+        return buffer.setdefault(id(track_ref), [track_ref, []])[1]
+
+    def _record_controller_message(self, message, timestamp: float, input_channel: int):
+        track_ref = self._record_route_tracks.get(input_channel, self._record_track_ref)
+        if track_ref is None or not any(item is track_ref for item in self.project.tracks):
+            return
+        tick = self._record_tick_for_timestamp(timestamp)
+        if not self._record_tick_in_range(tick):
+            return
+        target_channel = int(track_ref.channel)
+        self._record_source_order += 1
+        source_order = self._record_source_order
+        msg_type = getattr(message, "type", "")
+        if msg_type == "control_change":
+            control = int(message.control)
+            kind = {1: "cc1", 7: "cc7", 10: "cc10", 11: "cc11", 64: "sustain"}.get(control)
+            if kind is not None:
+                value = (127 if int(message.value) >= 64 else 0) if kind == "sustain" else int(message.value)
+                event = self.project.create_controller_event(
+                    tick, kind, value, channel=target_channel, source_order=source_order)
+                self._buffer_for_track(self._record_controller_buffers, track_ref).append(event)
+                return
+        elif msg_type == "pitchwheel":
+            event = self.project.create_controller_event(
+                tick, "pitch_bend", int(message.pitch) + 8192,
+                channel=target_channel, source_order=source_order)
+            self._buffer_for_track(self._record_controller_buffers, track_ref).append(event)
+            return
+
+        # 任意 CC、Aftertouch、Polyphonic Key Pressure、Program Change 等不丢弃，
+        # 仍以原始 MIDI Channel Message 保存；消息通道映射到目标工程轨道的通道。
+        routed_message = message
+        if hasattr(message, "channel"):
+            routed_message = message.copy(channel=target_channel, time=0)
+        event = self.project.create_raw_event(
+            track_ref, tick, routed_message, order=source_order, append=False)
+        self._buffer_for_track(self._record_raw_buffers, track_ref).append(event)
+
+    def _flush_record_take(self, end_tick: int):
+        """结束当前 Take：封闭未松开的音符，并将控制器/原始事件作为可撤销宏提交。"""
+        range_end = self._record_punch_range[1] if self._record_punch_range else max(0, int(end_tick))
+        closing_tick = min(max(0, int(end_tick)), range_end)
+        had_content = False
+        for key, pending in list(self._record_open_notes.items()):
+            while pending:
+                start_tick, velocity, track_ref, pitch = pending.popleft()
+                self._commit_recorded_note(
+                    track_ref, pitch, velocity, start_tick, max(start_tick + 1, closing_tick))
+                had_content = True
+            self._record_open_notes.pop(key, None)
+
+        self._release_live_input_notes()
+
+        for _key, (track_ref, events) in list(self._record_controller_buffers.items()):
+            if not events or not any(item is track_ref for item in self.project.tracks):
+                continue
+            old_events = copy.deepcopy(track_ref.controller_events)
+            new_events = old_events + copy.deepcopy(events)
+            self._ensure_record_macro()
+            self.undo_stack.push(TrackControllerEventsCommand(
+                self.project, track_ref, old_events, new_events, self.refresh_after_command))
+            had_content = True
+
+        for _key, (track_ref, events) in list(self._record_raw_buffers.items()):
+            if not events or not any(item is track_ref for item in self.project.tracks):
+                continue
+            old_events = copy.deepcopy(track_ref.raw_events)
+            new_events = old_events + copy.deepcopy(events)
+            self._ensure_record_macro()
+            self.undo_stack.push(TrackRawEventsCommand(
+                self.project, track_ref, old_events, new_events, self.refresh_after_command))
+            had_content = True
+
+        self._record_controller_buffers.clear()
+        self._record_raw_buffers.clear()
+        if self._record_macro_open:
+            self.undo_stack.endMacro()
+            self._record_macro_open = False
+        if had_content:
+            self._record_take_count += 1
+        return had_content
+
+    def _on_record_looped(self, loop_start_tick: int):
+        if not self._recording or not self._record_active:
+            return
+        loop_end = (self._record_punch_range[1] if self._record_punch_range
+                    else self.player.loop_end_tick or self.project.length_ticks())
+        self._flush_record_take(loop_end)
+        self._record_take_index += 1
+        self._begin_record_take()
+        self.record_button.setText(f"■ 结束录音 · Take {self._record_take_index}")
+        self.statusBar().showMessage(
+            f"循环录音：已完成 {self._record_take_count} 个 Take，正在录制 Take {self._record_take_index}。",
+            3000)
+
+    def _on_record_range_finished(self, end_tick: int):
+        if self._recording:
+            self._stop_recording(end_tick)
 
     def _stop_recording(self, end_tick: int | None = None):
         if not self._recording:
@@ -886,34 +1057,26 @@ class MainWindow(QMainWindow):
         if self.player.counting_in:
             self.player.cancel_count_in()
         tick = self.player.tick_at_time(time.perf_counter()) if end_tick is None else max(0, int(end_tick))
-        if self._record_active:
-            for key, pending in list(self._record_open_notes.items()):
-                while pending:
-                    start_tick, velocity, track_ref, pitch = pending.popleft()
-                    try:
-                        live_channels = self._live_input_channels.get(key)
-                        if live_channels:
-                            channel, _program = live_channels.popleft()
-                            self.player.send_live_note(pitch, 0, channel, False)
-                    except (AttributeError, TypeError, ValueError):
-                        pass
-                    self._commit_recorded_note(track_ref, pitch, velocity, start_tick, tick)
-                self._record_open_notes.pop(key, None)
-            self._record_open_notes.clear()
-        # 即使录音时没有按下/松开配对（例如更换输入设备或停止时仍按住琴键），
-        # 也主动释放监听音符，避免外部音源卡音。
-        self._release_live_input_notes()
+        self._flush_record_take(tick)
         self._record_active = False
         self._recording = False
         self.player.recording_mode = False
+        if self._record_previous_loop_settings is not None:
+            old_enabled, old_start, old_end = self._record_previous_loop_settings
+            self.player.loop_enabled = old_enabled
+            self.player.set_loop_range(old_start, old_end)
+            self._record_previous_loop_settings = None
+        self._record_punch_range = None
+        self._record_route_tracks.clear()
         self._record_track_ref = None
-        if self._record_macro_open:
-            self.undo_stack.endMacro()
-            self._record_macro_open = False
         with QSignalBlocker(self.record_button):
             self.record_button.setChecked(False)
         self.record_button.setText("● 录音")
-        self.statusBar().showMessage("录音结束；录制的音符已加入当前轨道。", 4000)
+        self.record_take_label.setText(
+            f"{self._record_take_count} 个 Take" if self._record_take_count else "Take -")
+        self.statusBar().showMessage(
+            f"录音结束：完成 {self._record_take_count} 个 Take；每轮 Take 均可单独撤销/重做。",
+            5000)
 
     def _on_count_in_beat(self, current: int, total: int):
         if self._recording:
