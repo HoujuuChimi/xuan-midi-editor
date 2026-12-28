@@ -107,8 +107,7 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         self.window._on_midi_input_message(
             mido.Message("note_off", channel=1, note=65, velocity=19), 2.0)
 
-        note = self.track_b.notes[0] if self.track_b.notes else None
-        self.assertIsNone(note)  # Note Off commits through the undo command below.
+        self.assertEqual(len(self.track_b.notes), 1)  # Note Off commits immediately to the take macro.
         self.window._stop_recording(960)
         note = self.track_b.notes[0]
         controller = next(event for event in self.track_b.controller_events if event.kind == "cc1")
