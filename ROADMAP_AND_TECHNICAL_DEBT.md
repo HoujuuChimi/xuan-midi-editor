@@ -203,20 +203,20 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 
 **核心录制链路已接入；真实 MIDI 设备验证待完成，Take 管理器仍是后续工作。**
 
-V0.9.0 本轮在 V0.8.0 Note On / Note Off 录音基础上扩展控制器、表达消息、通道路由、输入延迟补偿和 Punch / Loop 录音。录制消息通过 RtMidi 回调信号转入 GUI 线程；工程模型仅在 GUI 线程更新。
+V0.9.0 在 V0.8.0 的 Note On / Note Off 录音基础上扩展控制器、表达消息、通道路由、输入延迟补偿和 Punch / Loop 录音。RtMidi 回调线程只发送 Qt 信号；消息解析和工程数据修改均在 GUI 线程执行。
 
 ### 5.1 已接入的实时控制器与原始消息录音
 
-已实现：
 - CC1 调制、CC7 音量、CC10 声像、CC11 表情、CC64 Sustain。
 - Pitch Bend。
 - Channel Pressure / Aftertouch、Polyphonic Key Pressure。
-- 任意 CC、Program Change、Bank Select 等尚未提供专用 UI 的 Channel Message 以 RawMidiEvent 保存。
-- 每个录制事件使用输入时间戳换算绝对 Tick，并写入路由目标轨道的 MIDI Channel。
+- 任意 CC、Program Change、Bank Select 等尚未提供专属 UI 的 Channel Message 以 RawMidiEvent 保存。
+- 每个录制事件按输入时间戳换算工程绝对 Tick，并写入路由目标轨道的 MIDI Channel。
 - Note Off Release Velocity 保留。
-- 控制器与原始事件先缓存，在 Take 结束时通过对象引用命令写入工程；Note、Controller、Raw Event 都进入该 Take 的撤销宏。
-- 录音时关闭实时监听不影响录制；实时监听打开时，除 Note On/Off 外也转发其他 Channel Message。
+- 控制器与原始事件先暂存，在 Take 结束时通过对象引用命令写入工程；Note、Controller、Raw Event 都进入该 Take 的撤销宏。
+- 监听和录音相互独立：关闭实时监听不影响录制；打开实时监听时，除音符外也转发其他 Channel Message。
 - 停止监听、切换输入设备和结束录音时，释放活动监听音符，并向已打开的 Sustain 通道发送 CC64=0。
+- Take 结束时如果仍踩着 Sustain，会在录音工程中自动补入 CC64=0，避免导出的 MIDI 文件持续保持延音。
 
 限制：
 - 控制器和原始事件在 Take 结束时批量提交；当前没有录制过程中的实时曲线预览。
@@ -228,7 +228,7 @@ V0.9.0 本轮在 V0.8.0 Note On / Note Off 录音基础上扩展控制器、表�
 - **正数**表示输入设备/驱动导致消息到达偏晚，录音事件向时间轴前移；**负数**表示向后移动。
 - 通过工程 tick_to_seconds / seconds_to_tick 和当前 Tempo Map 换算，不使用单一初始 BPM 估算。
 - 结合当前播放速度倍率将真实毫秒映射到工程时间；0 ms 不改变时序。
-- 当前是全局设置，不按设备分别保存；监听音频的声学延迟与记录事件时间补偿是两个独立概念。
+- 当前为全局设置，不按设备分别保存；监听音频的声学延迟与记录事件时间补偿是两个独立概念。
 
 ### 5.3 多轨录音与输入通道路由（已接入）
 
@@ -256,80 +256,21 @@ V0.9.0 本轮在 V0.8.0 Note On / Note Off 录音基础上扩展控制器、表�
 - 多 MIDI 输入设备的联合路由、设备 + Channel 组合映射。
 - 控制器录制期间实时预览/曲线绘制。
 
-
-### 5.1 实时控制器录音
-
-待支持：
-
-- CC1 调制。
-- CC7 音量。
-- CC10 声像。
-- CC11 表情。
-- CC64 Sustain。
-- Pitch Bend。
-- Channel Pressure / Aftertouch。
-- Polyphonic Key Pressure（可选，需评估 UI 与数据模型成本）。
-
-要求：
-
-- 录音时间戳必须转换为工程绝对 Tick，并服从当前 Tempo Map 与播放速度倍率。
-- 监听与录音应是两个独立开关/行为：关闭录音时仍可选择监听；关闭监听时仍可录音。
-- 输入消息不能直接在 RtMidi 回调线程修改 Qt GUI 或工程模型；继续采用线程安全的信号转发机制。
-- 控制器录音应纳入一次录音的撤销宏，或具有清晰可理解的撤销分组策略。
-- CC64 应保证停止录音、暂停、设备断开和程序关闭时不会造成延音踏板卡住。
-
-### 5.2 录音延迟补偿
-
-待支持：
-
-- 可配置毫秒级输入延迟补偿。
-- 明确正负方向：补偿值为正时，记录事件应向时间轴前移还是后移。
-- 计算时使用当前 Tempo Map 将毫秒转换为 Tick，不能只按初始 BPM 估算。
-- 可选择全局补偿或按设备保存补偿值。
-- 录音监控音频延迟与记录事件的时间补偿应分别说明，避免混淆。
-
-验收：
-
-- 使用已知节拍的输入/回放参考，比较补偿前后的记录偏移。
-- 测试不同 BPM、Tempo Map 变化和播放速度倍率。
-- 补偿值为 0 时不得改变现有录音时序。
-
-### 5.3 多轨录音与输入通道路由
-
-待支持：
-
-- 选择录音目标轨道。
-- 选择输入 MIDI Channel → 目标轨道的映射。
-- 支持单轨录音和多轨分轨录音两种模式。
-- 明确录音时切换轨道、删除轨道、切换输入设备的处理方式。
-- 录音期间不能将已开始的音符错误写入后来选中的轨道。
-
-当前代码在录音开始时保存目标轨道引用，因此后续扩展应保留这一安全原则。
-
-### 5.4 Punch In / Punch Out、循环录音与 Take
-
-待支持：
-
-- 设置 Punch In / Punch Out 的开始、结束 Tick。
-- 播放到 Punch In 自动开始录音，到 Punch Out 自动停止录音。
-- 指定循环范围并按循环轮次录制。
-- 多次 Take 可分别保留、试听、选择、合并或删除。
-- 每个 Take 应有明确撤销/重做语义，不能将多个 Take 混为一次不可逆修改。
-
-### 5.5 MIDI 录音验收矩阵
+### 5.6 MIDI 录音验收矩阵
 
 - 设备插拔、端口刷新、端口断开和重新连接。
-- 录音中途切换目标轨道。
+- 录音中途切换目标轨道、轨道重排和删除录音目标轨道。
 - 同音高重叠 Note On / Note Off。
-- Note On velocity=0 作为 Note Off。
-- 停止录音时仍按住琴键。
-- 录音时设备断开、程序关闭或播放到工程末尾。
+- Note On velocity=0 作为 Note Off，并保留 Release Velocity。
+- 停止录音时仍按住琴键；Sustain 仍处于 On 时结束录音。
+- 录音时设备断开、程序关闭或播放到 Punch Out / 工程末尾。
 - 监听开启/关闭与录音开启/关闭的组合。
-- 不同 MIDI Channel、不同轨道乐器。
-- Tempo Map、播放倍率、量化开启/关闭。
-- 控制器输入、Pitch Bend 和 Sustain 状态释放。
+- 不同 MIDI Channel、不同轨道乐器、通道共享与通道路由。
+- CC1/7/10/11/64、Pitch Bend、Aftertouch、Polyphonic Aftertouch 和未知 CC。
+- Tempo Map、播放倍率、输入延迟补偿、量化开启/关闭。
+- Punch 区间循环、每轮 Take 撤销/重做，以及结束录音后恢复先前循环设置。
 
-没有真实 MIDI 键盘时，应使用模拟输入消息、Mock RtMidi 端口和自动化单元测试覆盖软件逻辑；但报告中仍应明确“未进行真实设备验证”。
+CI 使用 Mock RtMidi 和 Qt offscreen 环境覆盖软件逻辑。真实设备延迟、不同驱动行为、外接音源音色切换与实际录音手感仍需在 Windows 上验证；不得把 Mock 测试描述成真实 MIDI 硬件验收。
 
 ---
 
