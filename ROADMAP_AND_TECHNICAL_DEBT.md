@@ -7,8 +7,8 @@
 > **文档版本：** 1.4  
 > **记录日期：** 2026-12-28  
 > **记录分支：** main  
-> **V0.9.0 录音代码基线：** 90581a923d1e16d05ad2bdb4961b3952eb460043（2026-12-28）  
-> **录音回归 CI：** [Python checks #64](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/52324466943) — success；Python 3.11、Ruff F821、compileall、34/34 unittest 通过；#65 会验证随后提交的通道路由对话框容器修正。
+> **V0.9.0 录音功能回归基线：** 3123870c75d7a25b783fdebc63e779ce0f745d2b（2026-12-28）  
+> **录音回归 CI：** [Python checks #72](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/52325093234) — success；Python 3.11、Ruff F821、compileall、34/34 unittest 通过，包含 Qt offscreen、Mock MIDI 输入、Sustain 自动释放和 Note Off Release Velocity 测试。
 
 ---
 
@@ -70,7 +70,7 @@
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
 - V0.8.1 已由用户完成 Windows 实机测试；V0.9.0 的输入通道路由、控制器录制、延迟补偿、Punch/循环和 Sustain 释放目前通过 Mock RtMidi + Qt offscreen 集成测试，仍未完成真实 MIDI 键盘/控制器、驱动和录音时序实机验证。
-- V0.8.1 原有 16 项纯逻辑回归继续通过；新增 Qt offscreen GUI 测试后，Python 3.11 CI #44 已通过 Ruff F821、compileall 和 25 项 unittest（其中 9 项 Qt GUI 用例）。用例包括 Mock MIDI/音频端口下创建 MainWindow、音符标签生成、播放状态下纵向缩放，以及十字线鼠标跟随、选中音符锚定、多选焦点切换、离开/返回显隐、不拦截图元命中、滚动时静止鼠标位置保持、重绘后多选焦点保留。Ubuntu offscreen 测试不能代表 Windows 桌面渲染、DPI/显卡驱动、FluidSynth 真实音频或真实 MIDI 设备验证。
+- V0.8.1 原有 16 项纯逻辑回归继续通过；Qt offscreen GUI 和 V0.9.0 Mock MIDI 录音集成加入后，Python 3.11 CI #72 已通过 Ruff F821、compileall 和 34 项 unittest。除十字线/主窗口 GUI 用例外，还覆盖输入 Channel 路由、Note Off Release Velocity、CC1/7/10/11/64、Pitch Bend、Aftertouch、Poly Aftertouch、未知 CC 与 Bank Select 原始事件、MIDI 保存重载、延迟补偿、Punch、循环边界、Sustain 监听释放与 Take 结束时自动补发 Sustain Off。Ubuntu offscreen/Mock 测试不能代表 Windows 桌面渲染、DPI/显卡驱动、真实 MIDI 键盘/控制器、驱动延迟、FluidSynth 音频或真实 MIDI 输出设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
 - 当前构建流程目标为 Windows x64 / Python 3.11 / PyInstaller onedir；仓库不等于已提供通过干净 Windows 环境验收的预编译 EXE。
