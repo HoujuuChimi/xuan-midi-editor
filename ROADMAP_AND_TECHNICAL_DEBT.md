@@ -3,12 +3,12 @@
 > 本文件是项目的长期开发备忘录（Roadmap & Technical Debt），供开发者、协作者以及后续接手项目的 AI 阅读。它记录当前代码基线、已确认的功能缺口、优先级、实现约束和验收标准，避免因对话上下文丢失而重复调查或遗漏既定决策。
 >
 > **项目名称：** Xuan MIDI Editor（README 品牌说明可保留“弦”）  
-> **当前代码版本：** V0.8.1（开发候选版；近期启动与纵向缩放相关崩溃修复已进入 `main`，等待 Windows 实机回归）  
-> **文档版本：** 1.3  
-> **记录日期：** 2026-12-24  
-> **记录分支：** `main`  
-> **本轮功能代码基线：** `25cfecbd0a1b4303de74edcb6c5a8b39334626df`（2026-12-24）  
-> **最新 CI：** [Python checks #44](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/51578669290) — success；Python 3.11、Ruff F821、compileall、25/25 unittest（含 9 项 Qt offscreen GUI 用例）全部通过。
+> **当前开发版本：** V0.9.0（开发中；V0.8.1 已由用户完成 Windows 实机验收）  
+> **文档版本：** 1.4  
+> **记录日期：** 2026-12-28  
+> **记录分支：** main  
+> **V0.9.0 录音代码基线：** 90581a923d1e16d05ad2bdb4961b3952eb460043（2026-12-28）  
+> **录音回归 CI：** [Python checks #64](https://github.com/HoujuuChimi/xuan-midi-editor/actions/runs/52324466943) — success；Python 3.11、Ruff F821、compileall、34/34 unittest 通过；#65 会验证随后提交的通道路由对话框容器修正。
 
 ---
 
@@ -54,10 +54,14 @@
 | GM 乐器选择 | ✅ | 中英文乐器名、试听、应用到轨道 |
 | FluidSynth 效果 | ✅ | SoundFont、混响、合唱和主音量设置 |
 | 轨道管理 | ✅ | 轨道增删、排序、颜色、乐器、通道、音量、声像、Mute / Solo |
-| MIDI 输入设备 | 🟡 | RtMidi 枚举、选择和输入回调路径已实现 |
-| 外部键盘实时监听 | 🟡 | 接收并转发 Note On / Note Off |
-| 外部键盘录音 | 🟡 | 音符起止、力度、目标轨道、量化和单次录音撤销 |
+| MIDI 输入设备 | 🟡 | RtMidi 枚举、选择和输入回调已实现；真实设备驱动仍需实机验证 |
+| 外部键盘实时监听 | 🟡 | Note On / Off、CC、Pitch Bend 与其他 Channel Message 可转发；停止监听时释放活动音符和 Sustain |
+| 外部键盘录音 | 🟡 | Note/Release Velocity、CC1/7/10/11/64、Pitch Bend、Aftertouch、Poly Aftertouch 和原始 Channel Message；按输入 Channel 路由到工程轨道 |
 | 录音预备拍 | 🟡 | 倒数逻辑存在；声音依赖 pygame 音频混音器可用 |
+| 输入延迟补偿 | ✅ | 毫秒补偿按 Tempo Map 与播放倍率换算；正数向前、负数向后 |
+| Punch In / Out | ✅ | Tick 区间内录音，Punch Out 到达时自动结束 |
+| 循环录音 | ✅ | 可指定循环范围；每轮提交为独立 Take 撤销组 |
+| Take 管理器 | 🔴 | Take 目前累积写入工程并可逐轮撤销；预览、切换、合并、删除 UI 未实现 |
 | 播放速度倍率 | ✅ | 独立于工程 BPM / Tempo Map，当前 UI 提供 0.5×–2.0× |
 | 自动保存 / 恢复 | ✅ | 定时写入恢复快照，并在启动时提示恢复 |
 | 工程视图状态记忆 | ✅ | 按工程路径记忆水平/垂直视图 |
@@ -65,7 +69,7 @@
 ### 2.2 当前验证边界
 
 - 普通 MIDI 编辑、播放、Tempo Map、控制器编辑等功能经过此前多轮 Windows 实机测试；各轮用户反馈以对应对话和 Git 历史为准。
-- V0.8.0 引入的 MIDI 输入、外部键盘录音和不同设备驱动兼容性仍未完成充分的真实硬件验证。
+- V0.8.1 已由用户完成 Windows 实机测试；V0.9.0 的输入通道路由、控制器录制、延迟补偿、Punch/循环和 Sustain 释放目前通过 Mock RtMidi + Qt offscreen 集成测试，仍未完成真实 MIDI 键盘/控制器、驱动和录音时序实机验证。
 - V0.8.1 原有 16 项纯逻辑回归继续通过；新增 Qt offscreen GUI 测试后，Python 3.11 CI #44 已通过 Ruff F821、compileall 和 25 项 unittest（其中 9 项 Qt GUI 用例）。用例包括 Mock MIDI/音频端口下创建 MainWindow、音符标签生成、播放状态下纵向缩放，以及十字线鼠标跟随、选中音符锚定、多选焦点切换、离开/返回显隐、不拦截图元命中、滚动时静止鼠标位置保持、重绘后多选焦点保留。Ubuntu offscreen 测试不能代表 Windows 桌面渲染、DPI/显卡驱动、FluidSynth 真实音频或真实 MIDI 设备验证。
 - 当前仓库包含自动化测试，但测试覆盖范围有限，不能替代完整 GUI、音频设备、RtMidi 和打包环境测试。
 - 源码仓库不包含 FluidSynth DLL 和默认 GeneralUser-GS SoundFont；构建者需自行准备并核对许可证。
@@ -195,11 +199,63 @@ V0.8.1 已把此前部分“设置窗口可修改，但运行逻辑没有读取�
 
 ---
 
-## 5. P1：完善 MIDI 实时录音
+## 5. P1：完善 MIDI 实时录音（V0.9.0 当前实现）
 
-**建议目标版本：V0.9.0**
+**核心录制链路已接入；真实 MIDI 设备验证待完成，Take 管理器仍是后续工作。**
 
-V0.8.0 已有设备选择、Note On / Note Off 监听和音符录制基础，但当前录音消息处理主要接受 `note_on` / `note_off`。实时演奏中的控制器和表达信息尚未录入工程。
+V0.9.0 本轮在 V0.8.0 Note On / Note Off 录音基础上扩展控制器、表达消息、通道路由、输入延迟补偿和 Punch / Loop 录音。录制消息通过 RtMidi 回调信号转入 GUI 线程；工程模型仅在 GUI 线程更新。
+
+### 5.1 已接入的实时控制器与原始消息录音
+
+已实现：
+- CC1 调制、CC7 音量、CC10 声像、CC11 表情、CC64 Sustain。
+- Pitch Bend。
+- Channel Pressure / Aftertouch、Polyphonic Key Pressure。
+- 任意 CC、Program Change、Bank Select 等尚未提供专用 UI 的 Channel Message 以 RawMidiEvent 保存。
+- 每个录制事件使用输入时间戳换算绝对 Tick，并写入路由目标轨道的 MIDI Channel。
+- Note Off Release Velocity 保留。
+- 控制器与原始事件先缓存，在 Take 结束时通过对象引用命令写入工程；Note、Controller、Raw Event 都进入该 Take 的撤销宏。
+- 录音时关闭实时监听不影响录制；实时监听打开时，除 Note On/Off 外也转发其他 Channel Message。
+- 停止监听、切换输入设备和结束录音时，释放活动监听音符，并向已打开的 Sustain 通道发送 CC64=0。
+
+限制：
+- 控制器和原始事件在 Take 结束时批量提交；当前没有录制过程中的实时曲线预览。
+- 共享 MIDI Channel 的 Program / CC 状态仍按 MIDI Channel 全局生效；映射到共享通道的多个轨道仍会共享通道状态。
+
+### 5.2 输入延迟补偿（已接入）
+
+- 工具栏提供毫秒输入延迟补偿，范围 -500 至 +500 ms，按 5 ms 调整。
+- **正数**表示输入设备/驱动导致消息到达偏晚，录音事件向时间轴前移；**负数**表示向后移动。
+- 通过工程 tick_to_seconds / seconds_to_tick 和当前 Tempo Map 换算，不使用单一初始 BPM 估算。
+- 结合当前播放速度倍率将真实毫秒映射到工程时间；0 ms 不改变时序。
+- 当前是全局设置，不按设备分别保存；监听音频的声学延迟与记录事件时间补偿是两个独立概念。
+
+### 5.3 多轨录音与输入通道路由（已接入）
+
+- 新增“通道路由…”对话框，支持输入 Channel 1–16 分别指定目标工程轨道。
+- 未映射输入通道使用开始录音时选定的轨道。
+- 路由在录音开始时解析为 TrackData 对象引用，轨道重排后不会错误写入另一个轨道。
+- 录音中的目标轨道被删除时自动结束当前录音，避免写入已失效轨道。
+- Note、Controller、Raw Event 都写入相同映射目标轨道；记录的音符 Channel 使用目标轨道 Channel。
+- 当前提供输入 Channel → 轨道映射；尚未提供按输入端口 + Channel 组合的多设备路由配置。
+
+### 5.4 Punch In / Punch Out 与循环录音（已接入）
+
+- 工具栏提供 Punch 开关、Punch In Tick 和 Punch Out Tick；Punch Out 必须大于 Punch In。
+- 启用 Punch 后，录音从 Punch In 开始，仅记录范围内事件，到 Punch Out 自动停止；跨越 Punch Out 的未结束音符会在边界闭合。
+- 循环录音可在 Punch 区间内循环；未启用 Punch 时循环全工程范围。
+- 每轮循环结束时提交一个独立的 MIDI 录音 Take N QUndoStack 宏；每轮可单独撤销/重做。
+- 当前 Take 会累积写入同一工程轨道，不是互斥的备选录音层；独立 Take 选择、试听、切换、合并和删除界面尚未实现。停止录音时结束当前 Take 并恢复录音前的循环设置。
+
+### 5.5 仍待实现：Take 管理与录音扩展
+
+- Take 列表与独立试听。
+- 在多个 Take 之间选择活动版本，支持替换当前轨道片段或保留为多层候选。
+- Take 合并、删除、重命名与导出。
+- 按设备保存延迟补偿值。
+- 多 MIDI 输入设备的联合路由、设备 + Channel 组合映射。
+- 控制器录制期间实时预览/曲线绘制。
+
 
 ### 5.1 实时控制器录音
 
@@ -431,10 +487,11 @@ V0.8.1 已明确默认通道的生效边界：
 当前仓库主要测试：
 
 - `tests/test_controller_midi_roundtrip.py`：控制器 MIDI 保存 / 加载往返、Pitch Bend 数值映射。
-- `tests/test_recording_transport_math.py`：录音量化、播放倍率时间换算。
+- tests/test_recording_transport_math.py：录音量化、播放倍率时间换算、Tempo Map 感知输入延迟补偿。
+- tests/test_recording_input.py：Mock RtMidi 输入下的输入 Channel 路由、Note Off Release Velocity、CC1/7/10/11/64、Pitch Bend、Aftertouch、Poly Aftertouch、任意 CC / Bank Select 原始事件保留、MIDI 保存重载、Punch Tick 过滤、循环边界、Sustain 监听释放。
 - `tests/test_midi_compatibility_roundtrip.py`：多通道、Program / Bank、任意 CC、Aftertouch、SysEx、Meta、事件顺序、release velocity、多 Tempo / Time Signature、默认通道及不支持格式的显式拒绝。
 - `tests/test_piano_roll_gui.py`：Qt offscreen 测试覆盖鼠标定位跟随、选中音符锚点、多选点击切换焦点、离开/返回显隐、绘制不增加 GraphicsItem 且不拦截 `itemAt()`、滚动时静止鼠标位置保持、重绘后多选焦点保留、音符标签重绘、默认纵向缩放、MainWindow 初始化与播放期间缩放。
-- `.github/workflows/ci.yml`：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu `libegl1` / `libgl1`，设置 `QT_QPA_PLATFORM=offscreen` 与 `SDL_AUDIODRIVER=dummy`。CI #44 的 25 项测试全部通过。
+- .github/workflows/ci.yml：Python 3.11 Ruff F821、compileall + unittest；安装 PyQt6 等运行依赖和 Ubuntu libegl1 / libgl1，设置 QT_QPA_PLATFORM=offscreen 与 SDL_AUDIODRIVER=dummy。V0.9.0 CI #64 的 34 项测试全部通过；#65 将验证随后提交的通道路由对话框容器修正。
 
 这些测试不代表完整功能覆盖。后续每个新增功能都应提供对应的单元测试或集成测试。
 
