@@ -27,6 +27,11 @@ DEFAULT_SETTINGS = {
     "appearance": {"theme": "dark", "active_note_color": "#42a5df", "inactive_note_color": "#58758a",
         "background_color": "#24272b", "playhead_color": "#f5504b"},
     "midi": {"input_device": "", "output_device": "", "default_channel": 1},
+    "recording": {
+        "input_latency_ms": 0, "channel_routes": {},
+        "punch_enabled": False, "punch_in_tick": 0, "punch_out_tick": 7680,
+        "loop_recording": False,
+    },
     "shortcuts": {"play_pause": "Space", "save": "Ctrl+S", "undo": "Ctrl+Z", "redo": "Ctrl+Y",
         "delete": "Delete", "cursor_tool": "1", "pen_tool": "2", "toggle_snap": "P"},
 }
