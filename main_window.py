@@ -1117,10 +1117,9 @@ class MainWindow(QMainWindow):
         if track_ref is None or not any(item is track_ref for item in self.project.tracks):
             return
         start, duration = self._quantize_recorded_range(start_tick, end_tick)
-        note = self.project.create_note(start, duration, pitch, velocity)
-        if not self._record_macro_open:
-            self.undo_stack.beginMacro("MIDI 键盘录音")
-            self._record_macro_open = True
+        note = self.project.create_note(
+            start, duration, pitch, velocity, channel=int(track_ref.channel))
+        self._ensure_record_macro()
         self.undo_stack.push(AddNoteToTrackCommand(
             self.project, track_ref, note, self.refresh_after_command))
 
@@ -1141,51 +1140,76 @@ class MainWindow(QMainWindow):
         if not checked:
             self._release_live_input_notes()
 
+    def _record_target_track_for_channel(self, input_channel: int):
+        if self._recording:
+            track = self._record_route_tracks.get(int(input_channel), self._record_track_ref)
+        else:
+            if not self.project.tracks:
+                return None
+            index = max(0, min(self._selected_track_index, len(self.project.tracks) - 1))
+            track = self.project.tracks[index]
+        return track if any(item is track for item in self.project.tracks) else None
+
     def _on_midi_input_message(self, message, timestamp: float):
-        """在 GUI 线程处理输入；监听与录音均只接收音符消息。"""
-        if getattr(message, "type", "") not in ("note_on", "note_off"):
-            return
-        incoming_velocity = int(getattr(message, "velocity", 0))
-        is_note_on = message.type == "note_on" and incoming_velocity > 0
-        pitch = max(0, min(127, int(message.note)))
-        input_channel = max(0, min(15, int(getattr(message, "channel", 0))))
+        """在 GUI 线程处理 MIDI 输入；RtMidi 回调线程不直接访问工程或控件。"""
+        message_type = str(getattr(message, "type", ""))
         if not self.project.tracks:
             return
-        record_index = (next((i for i, item in enumerate(self.project.tracks)
-                              if item is self._record_track_ref), -1) if self._recording else -1)
-        record_target_available = (not self._recording) or record_index >= 0
-        if record_index >= 0:
-            target_index = record_index
-        else:
-            target_index = max(0, min(self._selected_track_index, len(self.project.tracks) - 1))
-        target_track = self.project.tracks[target_index]
-        target_channel = int(target_track.channel)
-        key = (input_channel, pitch)
-        monitored = self._live_input_channels.get(key)
-        if is_note_on:
-            if self.midi_monitor_check.isChecked():
-                self.player.send_live_note(
-                    pitch, incoming_velocity, target_channel, True, program=int(target_track.program))
-                self._live_input_channels[key].append((target_channel, int(target_track.program)))
-        else:
-            if monitored:
-                monitor_channel, _program = monitored.popleft()
-                self.player.send_live_note(pitch, 0, monitor_channel, False)
-                if not monitored:
-                    self._live_input_channels.pop(key, None)
-        if not self._recording or not self._record_active or not record_target_available:
+        input_channel = max(0, min(15, int(getattr(message, "channel", 0))))
+        target_track = self._record_target_track_for_channel(input_channel)
+        if target_track is None:
             return
-        event_tick = self.player.tick_at_time(timestamp)
-        if is_note_on:
-            self._record_open_notes[key].append((event_tick, max(1, min(127, incoming_velocity)),
-                                                 target_track, pitch))
-        else:
-            pending = self._record_open_notes.get(key)
-            if pending:
-                start_tick, velocity, track_ref, recorded_pitch = pending.popleft()
-                if not pending:
-                    self._record_open_notes.pop(key, None)
-                self._commit_recorded_note(track_ref, recorded_pitch, velocity, start_tick, event_tick)
+        target_channel = int(target_track.channel)
+        is_note_message = message_type in ("note_on", "note_off")
+        if is_note_message:
+            incoming_velocity = int(getattr(message, "velocity", 0))
+            is_note_on = message_type == "note_on" and incoming_velocity > 0
+            pitch = max(0, min(127, int(message.note)))
+            key = (input_channel, pitch)
+            monitored = self._live_input_channels.get(key)
+            if is_note_on:
+                if self.midi_monitor_check.isChecked():
+                    self.player.send_live_note(
+                        pitch, incoming_velocity, target_channel, True,
+                        program=int(target_track.program))
+                    self._live_input_channels[key].append(
+                        (target_channel, int(target_track.program)))
+            else:
+                if monitored:
+                    monitor_channel, _program = monitored.popleft()
+                    self.player.send_live_note(pitch, 0, monitor_channel, False)
+                    if not monitored:
+                        self._live_input_channels.pop(key, None)
+
+            if not self._recording or not self._record_active:
+                return
+            event_tick = self._record_tick_for_timestamp(timestamp)
+            if is_note_on:
+                if self._record_tick_in_range(event_tick):
+                    self._record_open_notes[key].append((
+                        event_tick, max(1, min(127, incoming_velocity)),
+                        target_track, pitch))
+            else:
+                pending = self._record_open_notes.get(key)
+                if pending:
+                    start_tick, velocity, track_ref, recorded_pitch = pending.popleft()
+                    if not pending:
+                        self._record_open_notes.pop(key, None)
+                    if self._record_punch_range is not None:
+                        event_tick = min(event_tick, self._record_punch_range[1])
+                    self._commit_recorded_note(
+                        track_ref, recorded_pitch, velocity, start_tick, event_tick)
+            return
+
+        # CC / Pitch Bend / Aftertouch 等在实时监听开启时也转发到路由目标通道。
+        if self.midi_monitor_check.isChecked():
+            routed_message = message
+            if hasattr(message, "channel"):
+                routed_message = message.copy(channel=target_channel, time=0)
+            self.player.send_live_message(routed_message)
+
+        if self._recording and self._record_active:
+            self._record_controller_message(message, timestamp, input_channel)
 
     def _create_central_ui(self):
         central = QWidget(self)
