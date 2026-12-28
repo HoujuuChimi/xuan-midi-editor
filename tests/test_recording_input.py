@@ -97,6 +97,44 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         self.assertTrue(self.window.undo_stack.canUndo())
         self.assertIn("Take 1", self.window.undo_stack.text(self.window.undo_stack.count() - 1))
 
+    def test_same_tick_note_and_controller_source_order_is_preserved(self):
+        self.window.player.tick_at_time = lambda _timestamp=None: 480
+        self.window._on_midi_input_message(
+            mido.Message("note_on", channel=1, note=65, velocity=87), 1.0)
+        self.window._on_midi_input_message(
+            mido.Message("control_change", channel=1, control=1, value=42), 1.1)
+        self.window.player.tick_at_time = lambda _timestamp=None: 960
+        self.window._on_midi_input_message(
+            mido.Message("note_off", channel=1, note=65, velocity=19), 2.0)
+
+        note = self.track_b.notes[0] if self.track_b.notes else None
+        self.assertIsNone(note)  # Note Off commits through the undo command below.
+        self.window._stop_recording(960)
+        note = self.track_b.notes[0]
+        controller = next(event for event in self.track_b.controller_events if event.kind == "cc1")
+        self.assertEqual(note.source_on_order, 1)
+        self.assertEqual(controller.source_order, 2)
+        self.assertEqual(note.source_off_order, 3)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "same_tick_record_order.mid"
+            self.window.project.save(str(path))
+            midi = mido.MidiFile(str(path))
+        source_track = next(
+            track for track in midi.tracks
+            if any(msg.type == "track_name" and msg.name == "Routed Track" for msg in track)
+        )
+        absolute_tick = 0
+        tick_480_types = []
+        for message in source_track:
+            absolute_tick += int(message.time)
+            if absolute_tick == 480 and message.type in ("note_on", "control_change"):
+                if message.type == "note_on" and message.note == 65:
+                    tick_480_types.append("note_on")
+                elif message.type == "control_change" and message.control == 1:
+                    tick_480_types.append("cc1")
+        self.assertEqual(tick_480_types, ["note_on", "cc1"])
+
     def test_cc_pitch_bend_aftertouch_and_unknown_cc_are_recorded(self):
         messages = [
             mido.Message("control_change", channel=1, control=1, value=37),
