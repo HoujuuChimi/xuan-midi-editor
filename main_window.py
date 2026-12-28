@@ -5,6 +5,7 @@ from pathlib import Path
 from collections import defaultdict, deque
 import copy
 import time
+import mido
 from PyQt6.QtCore import Qt, QSignalBlocker, QTimer
 from PyQt6.QtGui import QAction, QKeySequence, QUndoStack, QPalette
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
