@@ -57,6 +57,7 @@ class RecordingInputIntegrationTests(unittest.TestCase):
 
     def _prepare_recording(self):
         window = self.window
+        window.settings.set("recording", "input_latency_ms", 0)
         window._recording = True
         window._record_active = True
         window._record_track_ref = self.track_a
