@@ -208,7 +208,15 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         self.assertEqual([(msg.control, msg.value) for msg in sent], [(64, 127), (64, 0)])
 
         buffered = self.window._record_controller_buffers[id(self.track_b)][1]
-        self.assertEqual([(event.kind, event.value) for event in buffered], [("sustain", 127)])
+        self.assertEqual(
+            [(event.kind, event.value) for event in buffered],
+            [("sustain", 127), ("sustain", 0)],
+        )
+        self.window._stop_recording(480)
+        self.assertEqual(
+            [event.value for event in self.track_b.controller_events if event.kind == "sustain"],
+            [127, 0],
+        )
 
     def test_input_latency_compensation_and_punch_filtering_apply_to_controllers(self):
         self.window.settings.set("recording", "input_latency_ms", 100)
