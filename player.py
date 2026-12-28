@@ -22,6 +22,8 @@ class MidiPlayer(QObject):
     midiInputMessageReceived = pyqtSignal(object, float)
     countInBeatChanged = pyqtSignal(int, int)
     countInFinished = pyqtSignal()
+    looped = pyqtSignal(int)
+    recordingRangeFinished = pyqtSignal(int)
 
     def __init__(self, project, parent=None):
         super().__init__(parent)
@@ -44,6 +46,8 @@ class MidiPlayer(QObject):
         self._count_in_start_tick = 0
         self.bpm = project.tempo_bpm
         self.loop_enabled = False
+        self.loop_start_tick = 0
+        self.loop_end_tick = None
         self.metronome_enabled = False
         self.playing = False
         self.recording_mode = False
@@ -437,6 +441,24 @@ class MidiPlayer(QObject):
         elapsed = scaled_elapsed_seconds(now - self._start_time, self.playback_speed)
         return max(0, int(self.project.seconds_to_tick(self._start_seconds + elapsed)))
 
+    def send_live_message(self, message):
+        """将单条外部 MIDI Channel Message 原样转发到当前播放后端。"""
+        if message is None or getattr(message, "is_meta", False):
+            return
+        try:
+            self._send_message(message.copy(time=0))
+        except (AttributeError, TypeError, ValueError):
+            return
+
+    def set_loop_range(self, start_tick: int = 0, end_tick: int | None = None):
+        """设置循环区间；end=None 表示整个工程。"""
+        start = max(0, int(start_tick))
+        end = None if end_tick is None else max(0, int(end_tick))
+        if end is not None and end <= start:
+            raise ValueError("循环结束 Tick 必须大于开始 Tick")
+        self.loop_start_tick = start
+        self.loop_end_tick = end
+
     def send_live_note(self, pitch: int, velocity: int, channel: int, note_on: bool,
                        program: int | None = None):
         """将外部键盘音符实时转发到当前播放后端，可先切到录音目标轨道音色。"""
@@ -767,17 +789,25 @@ class MidiPlayer(QObject):
             self._update_count_in()
             return
         self._update_position()
-        end_tick = self.project.length_ticks()
-        if self.current_tick >= end_tick:
+        project_end = self.project.length_ticks()
+        loop_start = max(0, int(self.loop_start_tick))
+        loop_end = (project_end if self.loop_end_tick is None
+                    else max(loop_start + 1, int(self.loop_end_tick)))
+        if self.current_tick >= loop_end:
+            self.current_tick = loop_end
             if self.loop_enabled:
+                # 从循环起点完整重建通道状态、持续音符与后续事件队列位置。
+                self._start_from_tick(loop_start, rebuild_events=False)
+                self.looped.emit(loop_start)
+                return
+            if self.recording_mode:
+                self.timer.stop()
+                self.playing = False
                 self._all_notes_off()
-                self.current_tick = 0
-                self._start_tick = 0
-                self._start_seconds = 0.0
-                self._start_time = time.perf_counter()
-                self._event_index = 0
-                self._last_beat = None
-            elif not self.recording_mode:
+                self.positionChanged.emit(loop_end)
+                self.recordingRangeFinished.emit(loop_end)
+                return
+            if loop_end >= project_end:
                 self.stop()
                 self.playbackFinished.emit()
                 return
