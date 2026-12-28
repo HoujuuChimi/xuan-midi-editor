@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         self._record_route_tracks = {}
         self._record_controller_buffers = {}
         self._record_raw_buffers = {}
+        self._record_open_sustain = {}
         self._record_source_order = 0
         self._record_take_index = 1
         self._record_take_count = 0
@@ -886,6 +887,7 @@ class MainWindow(QMainWindow):
         self._record_open_notes.clear()
         self._record_controller_buffers.clear()
         self._record_raw_buffers.clear()
+        self._record_open_sustain.clear()
         existing_orders = [
             int(event.order) for track in self.project.tracks for event in track.raw_events
         ] + [
@@ -985,6 +987,12 @@ class MainWindow(QMainWindow):
                 event = self.project.create_controller_event(
                     tick, kind, value, channel=target_channel, source_order=source_order)
                 self._buffer_for_track(self._record_controller_buffers, track_ref).append(event)
+                sustain_key = (id(track_ref), target_channel)
+                if kind == "sustain":
+                    if value >= 64:
+                        self._record_open_sustain[sustain_key] = (track_ref, target_channel)
+                    else:
+                        self._record_open_sustain.pop(sustain_key, None)
                 return
         elif msg_type == "pitchwheel":
             event = self.project.create_controller_event(
@@ -1016,6 +1024,16 @@ class MainWindow(QMainWindow):
             self._record_open_notes.pop(key, None)
 
         self._release_live_input_notes()
+
+        # 若 Take 结束时仍踩着 Sustain，写入一条 CC64=0，避免导出的 MIDI
+        # 工程在后续播放时一直保持延音踏板状态。
+        for track_ref, channel in tuple(self._record_open_sustain.values()):
+            self._record_source_order += 1
+            release_event = self.project.create_controller_event(
+                closing_tick, "sustain", 0, channel=channel,
+                source_order=self._record_source_order)
+            self._buffer_for_track(self._record_controller_buffers, track_ref).append(release_event)
+        self._record_open_sustain.clear()
 
         for _key, (track_ref, events) in list(self._record_controller_buffers.items()):
             if not events or not any(item is track_ref for item in self.project.tracks):
