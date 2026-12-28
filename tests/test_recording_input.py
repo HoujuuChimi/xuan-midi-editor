@@ -89,6 +89,7 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         self.assertEqual((note.start, note.duration, note.pitch, note.velocity),
                          (480, 480, 64, 91))
         self.assertEqual(note.channel, self.track_b.channel)
+        self.assertEqual(note.release_velocity, 23)
 
         self.window._stop_recording(960)
         self.assertEqual(self.window._record_take_count, 1)
@@ -135,6 +136,23 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         self.assertTrue(any(event.kind == "cc1" for event in restored_track.controller_events))
         self.assertTrue(any(event.message["type"] == "aftertouch" for event in restored_track.raw_events))
         self.assertTrue(any(event.message.get("control") == 74 for event in restored_track.raw_events))
+
+    def test_live_sustain_is_released_when_monitoring_is_disabled(self):
+        self.window.midi_monitor_check.setChecked(True)
+        sent = []
+        self.window.player.send_live_message = sent.append
+
+        self.window._on_midi_input_message(
+            mido.Message("control_change", channel=1, control=64, value=127), 1.0)
+        self.assertIn(self.track_b.channel, self.window._live_input_sustain_channels)
+        self.assertEqual([(msg.control, msg.value) for msg in sent], [(64, 127)])
+
+        self.window.midi_monitor_check.setChecked(False)
+        self.assertEqual(self.window._live_input_sustain_channels, set())
+        self.assertEqual([(msg.control, msg.value) for msg in sent], [(64, 127), (64, 0)])
+
+        buffered = self.window._record_controller_buffers[id(self.track_b)][1]
+        self.assertEqual([(event.kind, event.value) for event in buffered], [("sustain", 127)])
 
     def test_input_latency_compensation_and_punch_filtering_apply_to_controllers(self):
         self.window.settings.set("recording", "input_latency_ms", 100)
