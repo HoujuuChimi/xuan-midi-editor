@@ -2,8 +2,8 @@
 
 **Xuan MIDI Editor（弦）** 是一款使用 Python + PyQt6 开发的桌面 MIDI 编辑器，采用钢琴卷帘作为主要编辑界面，支持多轨 MIDI 编辑、控制器自动化、Tempo Map、FluidSynth 软件音源，以及 MIDI 设备选择和外部键盘录音。
 
-> **当前版本：V0.8.1（开发候选版）**  
-> 本版本重点完善标准 MIDI 导入/导出兼容性、事件通道与顺序保留、变拍号时间轴、偏好设置，以及钢琴卷帘十字定位辅助线。GitHub Actions 包含 Qt offscreen GUI 冒烟测试；真实 Windows 桌面显示、音频设备及外部 MIDI 键盘仍需用户环境验证。
+> **当前开发版本：V0.9.0（开发中）**  
+> V0.8.1 已完成 Windows 实机验收。本轮 V0.9.0 扩展 MIDI 实时录音：控制器与原始 Channel Message 录制、输入通道路由、Tempo Map 感知的输入延迟补偿、Punch In/Out、循环录音和逐轮 Take 撤销。自动化测试通过；真实 Windows MIDI 设备与录音时序仍需用户环境验证。
 
 界面目前以中文为主。
 
@@ -55,14 +55,17 @@
 - 支持多轨播放、轨道静音/独奏、播放头定位、暂停与继续。
 - 播放速度倍率可独立于工程 BPM 和 Tempo Map 调整，不会改写工程速度事件。
 
-### MIDI 设备与录音（V0.8.0 起）
+### MIDI 设备与录音（V0.8.0–V0.9.0）
 
 - 枚举、刷新并选择 MIDI 输入设备和 MIDI 输出设备。
-- 接收外部 MIDI 键盘的 Note On / Note Off 消息。
-- 支持实时监听外部键盘输入。
-- 支持录音预备拍与按当前量化网格量化音符起点、终点。
-- 录音音符写入录音开始时选定的目标轨道；一次录音作为一个撤销操作。
-- 支持 0.5× 至 2.0× 播放速度倍率。
+- 外部键盘 Note On / Note Off 实时监听与音符录制，支持起止量化、力度和 Note Off Release Velocity。
+- 支持预备拍、0.5×–2.0× 播放倍率。
+- 支持 CC1、CC7、CC10、CC11、Sustain、Pitch Bend 录制；其他 CC、Aftertouch、Polyphonic Aftertouch、Program Change、Bank Select 等 Channel Message 作为原始事件保留。
+- 支持 MIDI 输入通道到工程轨道的独立映射；未映射通道使用录音开始时选定的轨道。
+- 支持毫秒级输入延迟补偿，按 Tempo Map 与播放倍率换算；正数向前校正，负数向后移动。
+- 支持 Punch In / Punch Out 和循环录音。循环的每一轮会作为独立的 MIDI 录音 Take N 撤销组提交。
+- 每轮 Take 当前会累积写入工程轨道，可分别撤销/重做；Take 的独立预览、切换、合并和删除管理界面尚未实现。
+- 控制器与原始消息在当前 Take 结束时提交；尚未提供录制期间控制器曲线的实时预览。
 
 ## 环境要求
 
@@ -115,7 +118,7 @@ python main.py
 - 当播放后端切换为 FluidSynth 时，声音由软件合成器产生，不会通过所选的硬件 MIDI 输出端口发出。
 - 没有外部 MIDI 键盘时，仍可使用普通工程编辑功能；录音功能需要可用的 MIDI 输入端口。
 
-当前实时录音主要处理外部键盘的 Note On / Note Off 音符消息；输入端的 CC、Pitch Bend 等控制器消息尚不纳入实时录音。
+V0.9.0 已加入控制器与原始 Channel Message 录制的软件路径，但仍需真实 MIDI 控制器/键盘和不同驱动环境验证。Take 目前按轮次分组到独立撤销历史，尚无 Take 浏览、试听、切换、合并或删除管理器；控制器事件在 Take 结束时提交，不在录音中实时绘制。
 
 ## FluidSynth 与 SoundFont（可选）
 
@@ -140,7 +143,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q .
 ```
 
-当前测试覆盖控制器 MIDI 往返、录音量化与播放倍率、多通道与原始 MIDI 事件兼容性，以及 Qt offscreen GUI 冒烟测试（主窗口初始化、音符标签图元、十字定位线跟随/选中/离开隐藏/命中测试、纵向缩放与播放状态）。GitHub Actions 在 Python 3.11 下运行 Ruff F821、compileall 和 unittest。自动化 GUI 测试不能代替 Windows 桌面实际显示效果、真实音频输出、MIDI 驱动和外部硬件测试。
+当前测试覆盖控制器 MIDI 往返、Tempo Map 输入延迟补偿、录音量化与播放倍率、多通道与原始 MIDI 事件兼容性、Qt offscreen GUI，以及 Mock RtMidi 输入下的 Note/CC/Pitch Bend/Aftertouch 路由、Punch/循环边界、Sustain 释放和 Note Off Release Velocity。GitHub Actions 在 Python 3.11 下运行 Ruff F821、compileall 和 unittest。自动化测试不能代替真实 Windows 显示、MIDI 输入设备、音频输出和录音时序验收。
 
 ## 构建 Windows 版本
 
