@@ -55,6 +55,35 @@ class AddNoteToTrackCommand(QUndoCommand):
         self.changed()
 
 
+class TrackRawEventsCommand(QUndoCommand):
+    """按轨道对象引用批量添加/移除原始 MIDI 消息，支持撤销和轨道重排。"""
+    def __init__(self, project: MidiProject, track: TrackData,
+                 old_events, new_events, changed: Callable[[], None],
+                 text: str = "录制原始 MIDI 事件"):
+        super().__init__(text)
+        self.project = project
+        self.track = track
+        self.old_events = copy.deepcopy(list(old_events))
+        self.new_events = copy.deepcopy(list(new_events))
+        self.changed = changed
+
+    def _apply(self, events):
+        if any(item is self.track for item in self.project.tracks):
+            self.track.raw_events = copy.deepcopy(list(events))
+            self.track.raw_events.sort(key=lambda event: (event.tick, event.order, event.event_id))
+            if self.track.raw_events:
+                self.project.next_raw_event_id = max(
+                    self.project.next_raw_event_id,
+                    max(event.event_id for event in self.track.raw_events) + 1)
+        self.changed()
+
+    def redo(self):
+        self._apply(self.new_events)
+
+    def undo(self):
+        self._apply(self.old_events)
+
+
 class DeleteNoteCommand(QUndoCommand):
     def __init__(self, project: MidiProject, track_index: int, note: MidiNote, changed: Callable[[], None]):
         super().__init__("删除音符")
