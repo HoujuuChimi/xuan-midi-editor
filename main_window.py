@@ -1031,9 +1031,9 @@ class MainWindow(QMainWindow):
                 had_content = True
             self._record_open_notes.pop(key, None)
 
-        self._release_live_input_notes()
+        self._release_live_input_notes(closing_tick)
 
-        # 若 Take 结束时仍踩着 Sustain，写入一条 CC64=0，避免导出的 MIDI
+        # 若仍有未闭合的 Sustain（例如没有监听状态的输入路径），再补发 CC64=0。
         # 工程在后续播放时一直保持延音踏板状态。
         for track_ref, channel in tuple(self._record_open_sustain.values()):
             self._record_source_order += 1
@@ -1167,8 +1167,8 @@ class MainWindow(QMainWindow):
         self.undo_stack.push(AddNoteToTrackCommand(
             self.project, track_ref, note, self.refresh_after_command))
 
-    def _release_live_input_notes(self):
-        """释放监听音符与延音踏板状态，避免切换/断开输入设备后卡音。"""
+    def _release_live_input_notes(self, record_tick: int | None = None):
+        """释放监听音符与延音踏板；录音中途关闭监听时同步录入 Sustain Off。"""
         for key, queued in list(self._live_input_channels.items()):
             pitch = int(key[1])
             while queued:
@@ -1186,10 +1186,29 @@ class MainWindow(QMainWindow):
                 pass
         self._live_input_sustain_channels.clear()
 
+        # 实时监听关闭或输入设备断开时，不能只释放监听输出；录音工程也要在
+        # 此刻记录 Sustain Off，不能等到 Take 结束才延长踏板状态。
+        if self._recording and self._record_active and self._record_open_sustain:
+            release_tick = (max(0, int(record_tick)) if record_tick is not None
+                            else self._record_tick_for_timestamp(time.perf_counter()))
+            if self._record_punch_range is not None:
+                release_tick = min(release_tick, self._record_punch_range[1])
+            for track_ref, channel in tuple(self._record_open_sustain.values()):
+                if not any(item is track_ref for item in self.project.tracks):
+                    continue
+                self._record_source_order += 1
+                event = self.project.create_controller_event(
+                    release_tick, "sustain", 0, channel=channel,
+                    source_order=self._record_source_order)
+                self._buffer_for_track(self._record_controller_buffers, track_ref).append(event)
+            self._record_open_sustain.clear()
+
     def _on_monitor_input_changed(self, checked: bool):
         self._save_playback_setting("monitor_input", bool(checked))
         if not checked:
-            self._release_live_input_notes()
+            tick = (self._record_tick_for_timestamp(time.perf_counter())
+                    if self._recording and self._record_active else None)
+            self._release_live_input_notes(tick)
 
     def _record_target_track_for_channel(self, input_channel: int):
         if self._recording:
