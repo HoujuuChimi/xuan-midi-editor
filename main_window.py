@@ -664,6 +664,48 @@ class MainWindow(QMainWindow):
         self.record_button.setCheckable(True)
         self.record_button.toggled.connect(self._toggle_recording)
         device_toolbar.addWidget(self.record_button)
+        self.record_routing_button = QToolButton(); self.record_routing_button.setText("通道路由…")
+        self.record_routing_button.clicked.connect(self._open_record_routing_dialog)
+        device_toolbar.addWidget(self.record_routing_button)
+        device_toolbar.addWidget(QLabel(" 延迟补偿 ms "))
+        self.record_latency_spin = QSpinBox()
+        self.record_latency_spin.setRange(-500, 500)
+        self.record_latency_spin.setSingleStep(5)
+        self.record_latency_spin.setValue(int(self.settings.get("recording", "input_latency_ms", 0)))
+        self.record_latency_spin.setToolTip(
+            "正数：输入设备/驱动延迟较晚，录音事件向前校正；负数：向后移动。"
+            "补偿按 Tempo Map 和当前播放倍率换算。")
+        self.record_latency_spin.valueChanged.connect(
+            lambda value: self._save_recording_setting("input_latency_ms", int(value)))
+        device_toolbar.addWidget(self.record_latency_spin)
+        self.punch_enabled_check = QCheckBox("Punch")
+        self.punch_enabled_check.setChecked(bool(self.settings.get("recording", "punch_enabled", False)))
+        self.punch_enabled_check.setToolTip("只录制指定 Tick 区间；播放从 Punch In 开始，到 Punch Out 结束。")
+        self.punch_enabled_check.toggled.connect(
+            lambda value: self._save_recording_setting("punch_enabled", bool(value)))
+        device_toolbar.addWidget(self.punch_enabled_check)
+        device_toolbar.addWidget(QLabel(" In "))
+        self.punch_in_spin = QSpinBox(); self.punch_in_spin.setRange(0, 10000000)
+        self.punch_in_spin.setFixedWidth(82)
+        self.punch_in_spin.setValue(int(self.settings.get("recording", "punch_in_tick", 0)))
+        self.punch_in_spin.valueChanged.connect(
+            lambda value: self._save_recording_setting("punch_in_tick", int(value)))
+        device_toolbar.addWidget(self.punch_in_spin)
+        device_toolbar.addWidget(QLabel(" Out "))
+        self.punch_out_spin = QSpinBox(); self.punch_out_spin.setRange(1, 10000000)
+        self.punch_out_spin.setFixedWidth(82)
+        self.punch_out_spin.setValue(int(self.settings.get("recording", "punch_out_tick", 7680)))
+        self.punch_out_spin.valueChanged.connect(
+            lambda value: self._save_recording_setting("punch_out_tick", int(value)))
+        device_toolbar.addWidget(self.punch_out_spin)
+        self.record_loop_check = QCheckBox("循环录音")
+        self.record_loop_check.setChecked(bool(self.settings.get("recording", "loop_recording", False)))
+        self.record_loop_check.setToolTip("启用后在 Punch 区间（或整个工程）循环，每轮作为独立 Take 录制。")
+        self.record_loop_check.toggled.connect(
+            lambda value: self._save_recording_setting("loop_recording", bool(value)))
+        device_toolbar.addWidget(self.record_loop_check)
+        self.record_take_label = QLabel("Take -")
+        device_toolbar.addWidget(self.record_take_label)
         device_toolbar.addWidget(QLabel(" 预备拍 "))
         self.count_in_spin = QSpinBox(); self.count_in_spin.setRange(0, 8); self.count_in_spin.setValue(1)
         self.count_in_spin.setToolTip("录音开始前的预备拍数量；0 表示不倒数")
@@ -691,6 +733,19 @@ class MainWindow(QMainWindow):
     def _save_playback_setting(self, key: str, value):
         self.settings.set("playback", key, value)
         self.settings.save()
+
+    def _save_recording_setting(self, key: str, value):
+        self.settings.set("recording", key, value)
+        self.settings.save()
+
+    def _open_record_routing_dialog(self):
+        routes = self.settings.get("recording", "channel_routes", {}) or {}
+        dialog = RecordChannelRoutingDialog(self.project.tracks, routes, self)
+        if dialog.exec():
+            self.settings.set("recording", "channel_routes",
+                              {str(ch): index for ch, index in dialog.selected_routes().items()})
+            self.settings.save()
+            self.statusBar().showMessage("MIDI 输入通道路由已保存；下次录音时生效。", 3500)
 
     def _refresh_midi_devices(self):
         """重新枚举 RtMidi 输入/输出端口，并尽量保留当前选择。"""
