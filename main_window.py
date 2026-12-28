@@ -894,6 +894,11 @@ class MainWindow(QMainWindow):
             int(event.source_order) for track in self.project.tracks
             for event in track.controller_events
             if getattr(event, "source_order", None) is not None
+        ] + [
+            int(order) for track in self.project.tracks for note in track.notes
+            for order in (getattr(note, "source_on_order", None),
+                          getattr(note, "source_off_order", None))
+            if order is not None
         ]
         self._record_source_order = max(existing_orders, default=0)
         self._record_take_count = 0
