@@ -58,7 +58,8 @@
 ### MIDI 设备与录音（V0.8.0–V0.9.0）
 
 - 枚举、刷新并选择 MIDI 输入设备和 MIDI 输出设备。
-- 外部键盘 Note On / Note Off 实时监听与音符录制，支持起止量化、力度和 Note Off Release Velocity。
+- 外部键盘 Note On / Note Off 实时监听与音符录制，支持起止量化、力度、Note Off Release Velocity，并保留同一 Tick 内 Note/Controller 的来源顺序。
+- Take 结束时自动补发未闭合的 Sustain Off，防止后续播放延音踏板卡住。
 - 支持预备拍、0.5×–2.0× 播放倍率。
 - 支持 CC1、CC7、CC10、CC11、Sustain、Pitch Bend 录制；其他 CC、Aftertouch、Polyphonic Aftertouch、Program Change、Bank Select 等 Channel Message 作为原始事件保留。
 - 支持 MIDI 输入通道到工程轨道的独立映射；未映射通道使用录音开始时选定的轨道。
