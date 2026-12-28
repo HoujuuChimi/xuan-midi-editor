@@ -22,3 +22,20 @@ def scaled_elapsed_seconds(elapsed_seconds: float, playback_speed: float) -> flo
     elapsed = max(0.0, float(elapsed_seconds))
     speed = max(0.25, min(2.0, float(playback_speed)))
     return elapsed * speed
+
+
+def compensate_input_latency_tick(project, tick: int, latency_ms: float,
+                                  playback_speed: float = 1.0) -> int:
+    """按 Tempo Map 和播放倍率补偿输入延迟。
+
+    正延迟值表示设备/驱动输入较晚到达，事件向前移动；负值则将事件向后移动。
+    延迟以真实毫秒计，乘播放倍率后换算成工程时间，因此 0.5x/2x 录音仍一致。
+    """
+    source_tick = max(0, int(tick))
+    try:
+        speed = max(0.25, min(2.0, float(playback_speed)))
+        latency_seconds = float(latency_ms) / 1000.0 * speed
+        target_seconds = max(0.0, float(project.tick_to_seconds(source_tick)) - latency_seconds)
+        return max(0, int(project.seconds_to_tick(target_seconds)))
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        return source_tick
