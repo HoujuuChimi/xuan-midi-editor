@@ -78,7 +78,7 @@ def main() -> int:
                             + list((output / "_internal" / "soundfonts").glob("*.sf3")))
     manifest = {
         "application": "Xuan MIDI Editor",
-        "version": "0.8.1",
+        "version": "0.9.0-dev",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "python": sys.version,
         "architecture": "Windows x64",
