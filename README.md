@@ -144,7 +144,7 @@ python -m unittest discover -s tests -v
 python -m compileall -q .
 ```
 
-当前测试覆盖控制器 MIDI 往返、Tempo Map 输入延迟补偿、录音量化与播放倍率、多通道与原始 MIDI 事件兼容性、Qt offscreen GUI，以及 Mock RtMidi 输入下的 Note/CC/Pitch Bend/Aftertouch 路由、Punch/循环边界、Sustain 释放和 Note Off Release Velocity。GitHub Actions 在 Python 3.11 下运行 Ruff F821、compileall 和 unittest。自动化测试不能代替真实 Windows 显示、MIDI 输入设备、音频输出和录音时序验收。
+当前测试覆盖控制器 MIDI 往返、Tempo Map 输入延迟补偿、录音量化与播放倍率、多通道与原始 MIDI 事件兼容性、Qt offscreen GUI，以及 Mock RtMidi 输入下的通道路由对话框、Note/CC/Pitch Bend/Aftertouch 录制、Punch/循环边界、Sustain 监听与录音结束释放、Note Off Release Velocity 和同 Tick 事件顺序。GitHub Actions 在 Python 3.11 下运行 Ruff F821、compileall 和 unittest（当前 36 项通过）。自动化测试不能代替真实 Windows 显示、MIDI 输入设备、音频输出和录音时序验收。
 
 ## 构建 Windows 版本
 
