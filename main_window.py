@@ -883,7 +883,14 @@ class MainWindow(QMainWindow):
         self._record_open_notes.clear()
         self._record_controller_buffers.clear()
         self._record_raw_buffers.clear()
-        self._record_source_order = 0
+        existing_orders = [
+            int(event.order) for track in self.project.tracks for event in track.raw_events
+        ] + [
+            int(event.source_order) for track in self.project.tracks
+            for event in track.controller_events
+            if getattr(event, "source_order", None) is not None
+        ]
+        self._record_source_order = max(existing_orders, default=0)
         self._record_take_count = 0
         self._record_take_index = 1
         self._record_macro_open = False
@@ -902,6 +909,8 @@ class MainWindow(QMainWindow):
         else:
             range_start = 0 if self.record_loop_check.isChecked() else max(0, self.player.current_tick)
             range_end = self.project.length_ticks()
+            if self.record_loop_check.isChecked():
+                self.player.seek(range_start)
         self.player.set_loop_range(range_start, range_end)
         self.player.loop_enabled = bool(self.record_loop_check.isChecked())
         self._begin_record_take()
@@ -1027,6 +1036,7 @@ class MainWindow(QMainWindow):
 
         self._record_controller_buffers.clear()
         self._record_raw_buffers.clear()
+        had_content = had_content or self._record_macro_open
         if self._record_macro_open:
             self.undo_stack.endMacro()
             self._record_macro_open = False
@@ -1338,10 +1348,14 @@ class MainWindow(QMainWindow):
     def _delete_track(self, index: int):
         if len(self.project.tracks) <= 1:
             return
-        if (self._recording and 0 <= index < len(self.project.tracks)
-                and self.project.tracks[index] is self._record_track_ref):
-            self._stop_recording(self.player.tick_at_time(time.perf_counter()))
-            self.statusBar().showMessage("录音目标轨道已结束录音，现在可以删除。", 4000)
+        if self._recording and 0 <= index < len(self.project.tracks):
+            deleting_track = self.project.tracks[index]
+            routed = deleting_track is self._record_track_ref or any(
+                item is deleting_track for item in self._record_route_tracks.values())
+            if routed:
+                self._stop_recording(self.player.tick_at_time(time.perf_counter()))
+                self.statusBar().showMessage(
+                    "录音目标轨道已结束录音，现在可以删除。", 4000)
         self.undo_stack.push(DeleteTrackCommand(self.project, index, self.refresh_after_command))
 
     def _refresh_quantization_options(self):
