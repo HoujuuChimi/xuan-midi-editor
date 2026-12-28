@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import QApplication
 from player import MidiPlayer
 from midi_model import MidiProject
 from main_window import MainWindow
+from recording_dialogs import RecordChannelRoutingDialog
 
 
 _APP = QApplication.instance() or QApplication([])
@@ -76,6 +77,18 @@ class RecordingInputIntegrationTests(unittest.TestCase):
         window._record_previous_loop_settings = None
         window.player.recording_mode = True
         window.player.tick_at_time = lambda _timestamp=None: 480
+
+    def test_channel_routing_dialog_returns_selected_track_indices(self):
+        dialog = RecordChannelRoutingDialog(self.window.project.tracks)
+        self.assertEqual(len(dialog.route_controls), 16)
+        self.assertEqual(dialog.selected_routes(), {})
+
+        channel_two = dialog.route_controls[1]
+        channel_two.setCurrentIndex(channel_two.findData(1))
+        channel_sixteen = dialog.route_controls[15]
+        channel_sixteen.setCurrentIndex(channel_sixteen.findData(0))
+        self.assertEqual(dialog.selected_routes(), {1: 1, 15: 0})
+        dialog.close()
 
     def test_note_events_follow_input_channel_route_and_keep_track_channel(self):
         self.window.player.tick_at_time = lambda timestamp=None: 480 if timestamp == 1.0 else 960
