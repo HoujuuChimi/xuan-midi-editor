@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from collections import defaultdict, deque
+import copy
 import time
 from PyQt6.QtCore import Qt, QSignalBlocker, QTimer
 from PyQt6.QtGui import QAction, QKeySequence, QUndoStack, QPalette
@@ -16,13 +17,14 @@ from track_panel import TrackPanel
 from piano_roll import PianoRollWidget
 from commands import (AddTrackCommand, DeleteTrackCommand, VelocityCommand, DeleteNoteCommand,
                       TempoMapCommand, TrackPropertiesCommand, ReorderTracksCommand,
-                      AddNoteToTrackCommand)
+                      AddNoteToTrackCommand, TrackControllerEventsCommand, TrackRawEventsCommand)
 from settings.settings_manager import SettingsManager
 from settings.settings_dialog import SettingsDialog
 from project.recovery_manager import RecoveryManager
 from instrument_dialog import InstrumentDialog
 from tempo_dialog import TempoEditorDialog
-from recording_utils import quantize_note_range
+from recording_utils import quantize_note_range, compensate_input_latency_tick
+from recording_dialogs import RecordChannelRoutingDialog
 
 
 def TrackPropertiesCommandSnapshot(track):
@@ -58,6 +60,14 @@ class MainWindow(QMainWindow):
         self._record_macro_open = False
         self._record_quantize_enabled = True
         self._record_quantize_grid = max(1, self.project.ticks_per_beat // 4)
+        self._record_route_tracks = {}
+        self._record_controller_buffers = {}
+        self._record_raw_buffers = {}
+        self._record_source_order = 0
+        self._record_take_index = 1
+        self._record_take_count = 0
+        self._record_punch_range = None
+        self._record_previous_loop_settings = None
         self._closing_after_save = False
         self._closing = False
         self._skip_follow_once = False
@@ -81,6 +91,8 @@ class MainWindow(QMainWindow):
         self.player.countInBeatChanged.connect(self._on_count_in_beat)
         self.player.countInFinished.connect(self._on_count_in_finished)
         self.player.playbackFinished.connect(self._on_playback_finished)
+        self.player.looped.connect(self._on_record_looped)
+        self.player.recordingRangeFinished.connect(self._on_record_range_finished)
         self.player.backendChanged.connect(self._sync_backend_combo)
         self.player.playbackFinished.connect(lambda: self.statusBar().showMessage("播放结束", 2500))
         self.track_panel.trackSelected.connect(self._on_track_selected)
